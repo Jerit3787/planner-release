@@ -116,7 +116,10 @@ jobs:
             --dart-define="WORKER_URL=$WORKER_URL" \
             --dart-define="GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID" \
             --dart-define="PLANNER_APPLE_SERVICES_ID=$PLANNER_APPLE_SERVICES_ID" \
-            --dart-define="PLANNER_APPCHECK_SITE_KEY=$PLANNER_APPCHECK_SITE_KEY"
+            --dart-define="PLANNER_APPCHECK_SITE_KEY=$PLANNER_APPCHECK_SITE_KEY" \
+            --dart-define=PASSKEYS_ENABLED=true \
+            --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
+            --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
 
       - name: Add the offline service worker and verify the build
         shell: bash

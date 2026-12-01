@@ -155,7 +155,10 @@ jobs:
                 --dart-define=SMOKE_PHASE=$phase \
                 --dart-define=PLANNER_ENV=prod \
                 --dart-define=POWERSYNC_URL=$POWERSYNC_URL \
-                --dart-define=WORKER_URL=$WORKER_URL
+                --dart-define=WORKER_URL=$WORKER_URL \
+                --dart-define=PASSKEYS_ENABLED=true \
+                --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
+                --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
             done'
 
       - name: Smoke test (Windows)
@@ -169,7 +172,10 @@ jobs:
               --dart-define=SMOKE_PHASE=$phase \
               --dart-define=PLANNER_ENV=prod \
               --dart-define="POWERSYNC_URL=$POWERSYNC_URL" \
-              --dart-define="WORKER_URL=$WORKER_URL"
+              --dart-define="WORKER_URL=$WORKER_URL" \
+              --dart-define=PASSKEYS_ENABLED=true \
+              --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
+              --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
           done
 
       - name: Build the release
@@ -189,7 +195,10 @@ jobs:
             --dart-define="GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID" \
             --dart-define="GOOGLE_DESKTOP_CLIENT_ID=$GOOGLE_DESKTOP_CLIENT_ID" \
             --dart-define="PLANNER_APPLE_SERVICES_ID=$PLANNER_APPLE_SERVICES_ID" \
-            --dart-define="PLANNER_DESKTOP_FIREBASE_API_KEY=$PLANNER_DESKTOP_FIREBASE_API_KEY"
+            --dart-define="PLANNER_DESKTOP_FIREBASE_API_KEY=$PLANNER_DESKTOP_FIREBASE_API_KEY" \
+            --dart-define=PASSKEYS_ENABLED=true \
+            --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
+            --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
 
       - name: Package the Windows installer
         if: ${{ matrix.os == 'windows' }}

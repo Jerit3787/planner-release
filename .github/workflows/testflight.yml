@@ -176,11 +176,15 @@ jobs:
         shell: bash
         env:
           PLANNER_DESKTOP_POSTURE: attested
+          PASSKEYS_ENABLED: 'true'
+          PASSKEYS_PLATFORMS: 'web,android,windows,linux'
+          PASSKEY_WEB_HOST: dev.planner.danplace.tech
         run: |
           set -euo pipefail
 
           node tools/release/release-policy.mjs --environment prod --target ios
           node tools/release/release-policy.mjs --environment prod --target macos
+          node tools/release/release-policy.mjs --environment prod --target web
 
   # The Flutter gate for local verification runs beside Apple signing, not
   # in front of it: build-upload builds straight away and waits for these
@@ -614,6 +618,9 @@ jobs:
             --dart-define="POWERSYNC_URL=$POWERSYNC_URL" \
             --dart-define="WORKER_URL=$WORKER_URL" \
             --dart-define="GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID" \
+            --dart-define=PASSKEYS_ENABLED=true \
+            --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
+            --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech \
             --export-options-plist=ios/ExportOptions.testflight.plist
 
       - name: Generate Flutter macOS archive configuration
@@ -637,7 +644,10 @@ jobs:
             --dart-define=PLANNER_ENV=prod \
             --dart-define="POWERSYNC_URL=$POWERSYNC_URL" \
             --dart-define="WORKER_URL=$WORKER_URL" \
-            --dart-define="GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID"
+            --dart-define="GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID" \
+            --dart-define=PASSKEYS_ENABLED=true \
+            --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
+            --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
 
       - name: Archive and export the macOS TestFlight package
         if: ${{ matrix.platform == 'macos' }}
@@ -654,7 +664,7 @@ jobs:
           encode_define() {
             printf '%s' "$1" | base64 | tr -d '\r\n'
           }
-          DART_DEFINES="$(encode_define 'PLANNER_ENV=prod'),$(encode_define "POWERSYNC_URL=$POWERSYNC_URL"),$(encode_define "WORKER_URL=$WORKER_URL"),$(encode_define "GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID")"
+          DART_DEFINES="$(encode_define 'PLANNER_ENV=prod'),$(encode_define "POWERSYNC_URL=$POWERSYNC_URL"),$(encode_define "WORKER_URL=$WORKER_URL"),$(encode_define "GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID"),$(encode_define 'PASSKEYS_ENABLED=true'),$(encode_define 'PASSKEY_RP_ID=planner.danplace.tech'),$(encode_define 'PASSKEY_WEB_HOST=dev.planner.danplace.tech')"
 
           xcodebuild \
             -workspace macos/Runner.xcworkspace \

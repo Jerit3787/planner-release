@@ -282,6 +282,12 @@ describe('TestFlight publishing workflow contract', () => {
     assert.match(productionPolicy, /ref:\s*\$\{\{\s*inputs\.source_sha\s*\}\}/);
     assert.match(productionPolicy, /token:\s*\$\{\{\s*secrets\.PLANNER_PAT\s*\}\}/);
     assert.match(productionPolicy, /PLANNER_DESKTOP_POSTURE:\s*attested/);
+    assert.match(productionPolicy, /PASSKEYS_ENABLED:\s*'true'/);
+    assert.match(
+      productionPolicy,
+      /PASSKEYS_PLATFORMS:\s*'web,android,windows,linux'/,
+    );
+    assert.match(productionPolicy, /PASSKEY_WEB_HOST:\s*dev\.planner\.danplace\.tech/);
     assert.match(
       productionPolicy,
       /node tools\/release\/release-policy\.mjs --environment prod --target ios/,
@@ -289,6 +295,10 @@ describe('TestFlight publishing workflow contract', () => {
     assert.match(
       productionPolicy,
       /node tools\/release\/release-policy\.mjs --environment prod --target macos/,
+    );
+    assert.match(
+      productionPolicy,
+      /node tools\/release\/release-policy\.mjs --environment prod --target web/,
     );
     assert.match(
       buildUpload,
@@ -447,6 +457,9 @@ describe('TestFlight publishing workflow contract', () => {
     assert.match(iosBuild, /--dart-define="POWERSYNC_URL=\$POWERSYNC_URL"/);
     assert.match(iosBuild, /--dart-define="WORKER_URL=\$WORKER_URL"/);
     assert.match(iosBuild, /--dart-define="GOOGLE_WEB_CLIENT_ID=\$GOOGLE_WEB_CLIENT_ID"/);
+    assert.match(iosBuild, /--dart-define=PASSKEYS_ENABLED=true/);
+    assert.match(iosBuild, /--dart-define=PASSKEY_RP_ID=planner\.danplace\.tech/);
+    assert.match(iosBuild, /--dart-define=PASSKEY_WEB_HOST=dev\.planner\.danplace\.tech/);
 
     const macBuildStart = buildUpload.indexOf('name: Archive and export the macOS TestFlight package');
     const macBuildEnd = buildUpload.indexOf('\n      - name:', macBuildStart + 1);
@@ -455,6 +468,9 @@ describe('TestFlight publishing workflow contract', () => {
     assert.match(macBuild, /encode_define "POWERSYNC_URL=\$POWERSYNC_URL"/);
     assert.match(macBuild, /encode_define "WORKER_URL=\$WORKER_URL"/);
     assert.match(macBuild, /encode_define "GOOGLE_WEB_CLIENT_ID=\$GOOGLE_WEB_CLIENT_ID"/);
+    assert.match(macBuild, /encode_define 'PASSKEYS_ENABLED=true'/);
+    assert.match(macBuild, /encode_define 'PASSKEY_RP_ID=planner\.danplace\.tech'/);
+    assert.match(macBuild, /encode_define 'PASSKEY_WEB_HOST=dev\.planner\.danplace\.tech'/);
     assert.match(macBuild, /DART_DEFINES="\$DART_DEFINES"/);
   });
 
@@ -482,6 +498,9 @@ describe('TestFlight publishing workflow contract', () => {
       /--dart-define="POWERSYNC_URL=\$POWERSYNC_URL"/,
       /--dart-define="WORKER_URL=\$WORKER_URL"/,
       /--dart-define="GOOGLE_WEB_CLIENT_ID=\$GOOGLE_WEB_CLIENT_ID"/,
+      /--dart-define=PASSKEYS_ENABLED=true/,
+      /--dart-define=PASSKEY_RP_ID=planner\.danplace\.tech/,
+      /--dart-define=PASSKEY_WEB_HOST=dev\.planner\.danplace\.tech/,
     ]) {
       assert.match(configStep, requirement);
     }
@@ -677,5 +696,42 @@ describe('TestFlight secret-free validation workflow', () => {
     assert.match(validationWorkflow, /\.github\/workflows\/testflight\.yml/);
     assert.match(validationWorkflow, /\.github\/workflows\/testflight-validation\.yml/);
     assert.doesNotMatch(validationWorkflow, /secrets\.|environment:\s*testflight|TESTFLIGHT_/);
+  });
+});
+
+describe('Desktop release workflow passkey contract', () => {
+  const desktopWorkflow = readFileSync('.github/workflows/desktop.yml', 'utf8');
+  const defines = [
+    '--dart-define=PASSKEYS_ENABLED=true',
+    '--dart-define=PASSKEY_RP_ID=planner.danplace.tech',
+    '--dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech',
+  ];
+
+  it('compiles both desktop smoke phases with the passkey defines', () => {
+    for (const block of [
+      desktopWorkflow.slice(
+        desktopWorkflow.indexOf('Smoke test (Linux)'),
+        desktopWorkflow.indexOf('Smoke test (Windows)'),
+      ),
+      desktopWorkflow.slice(
+        desktopWorkflow.indexOf('Smoke test (Windows)'),
+        desktopWorkflow.indexOf('Build the release'),
+      ),
+    ]) {
+      assert.ok(block.trim() !== '', 'the desktop smoke blocks must exist');
+      for (const define of defines) {
+        assert.ok(block.includes(define), `desktop smoke must pass ${define}`);
+      }
+    }
+  });
+
+  it('builds the Windows and Linux release with the passkey defines', () => {
+    const build = desktopWorkflow.slice(
+      desktopWorkflow.indexOf('Build the release'),
+      desktopWorkflow.indexOf('Package the Windows installer'),
+    );
+    for (const define of defines) {
+      assert.ok(build.includes(define), `desktop build must pass ${define}`);
+    }
   });
 });

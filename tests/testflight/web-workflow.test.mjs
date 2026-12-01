@@ -75,6 +75,9 @@ describe('Web deploy workflow contract', () => {
       '--dart-define="PLANNER_APPCHECK_SITE_KEY=$PLANNER_APPCHECK_SITE_KEY"',
       '--dart-define="WORKER_URL=$WORKER_URL"',
       '--dart-define="POWERSYNC_URL=$POWERSYNC_URL"',
+      '--dart-define=PASSKEYS_ENABLED=true',
+      '--dart-define=PASSKEY_RP_ID=planner.danplace.tech',
+      '--dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech',
     ]) {
       assert.ok(build.includes(flag), `web build must pass ${flag}`);
     }
