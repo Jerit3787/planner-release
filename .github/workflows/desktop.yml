@@ -150,16 +150,26 @@ jobs:
           dbus-run-session -- bash -c '
             set -euo pipefail
             echo | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-            for phase in seed verify; do
-              xvfb-run -a flutter test integration_test/desktop_startup_test.dart -d linux \
-                --dart-define=SMOKE_PHASE=$phase \
-                --dart-define=PLANNER_ENV=prod \
-                --dart-define=POWERSYNC_URL=$POWERSYNC_URL \
-                --dart-define=WORKER_URL=$WORKER_URL \
-                --dart-define=PASSKEYS_ENABLED=true \
-                --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
-                --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
-            done'
+            # The sqlite3 build hook downloads a precompiled library from
+            # GitHub releases on the first build; retry the smoke so a
+            # transient CDN error does not fail the whole release.
+            for attempt in 1 2 3; do
+              ok=1
+              for phase in seed verify; do
+                xvfb-run -a flutter test integration_test/desktop_startup_test.dart -d linux \
+                  --dart-define=SMOKE_PHASE=$phase \
+                  --dart-define=PLANNER_ENV=prod \
+                  --dart-define=POWERSYNC_URL=$POWERSYNC_URL \
+                  --dart-define=WORKER_URL=$WORKER_URL \
+                  --dart-define=PASSKEYS_ENABLED=true \
+                  --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
+                  --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech || { ok=0; break; }
+              done
+              [ "$ok" = 1 ] && break
+              echo "::warning::Linux smoke attempt $attempt failed; retrying"
+              sleep 15
+            done
+            [ "$ok" = 1 ]'
 
       - name: Smoke test (Windows)
         if: ${{ matrix.os == 'windows' }}
@@ -167,16 +177,23 @@ jobs:
         working-directory: planner/app
         run: |
           set -euo pipefail
-          for phase in seed verify; do
-            flutter test integration_test/desktop_startup_test.dart -d windows \
-              --dart-define=SMOKE_PHASE=$phase \
-              --dart-define=PLANNER_ENV=prod \
-              --dart-define="POWERSYNC_URL=$POWERSYNC_URL" \
-              --dart-define="WORKER_URL=$WORKER_URL" \
-              --dart-define=PASSKEYS_ENABLED=true \
-              --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
-              --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
+          for attempt in 1 2 3; do
+            ok=1
+            for phase in seed verify; do
+              flutter test integration_test/desktop_startup_test.dart -d windows \
+                --dart-define=SMOKE_PHASE=$phase \
+                --dart-define=PLANNER_ENV=prod \
+                --dart-define="POWERSYNC_URL=$POWERSYNC_URL" \
+                --dart-define="WORKER_URL=$WORKER_URL" \
+                --dart-define=PASSKEYS_ENABLED=true \
+                --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
+                --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech || { ok=0; break; }
+            done
+            [ "$ok" = 1 ] && break
+            echo "::warning::Windows smoke attempt $attempt failed; retrying"
+            sleep 15
           done
+          [ "$ok" = 1 ]
 
       - name: Build the release
         shell: bash

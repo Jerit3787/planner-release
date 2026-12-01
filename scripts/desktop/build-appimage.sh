@@ -28,7 +28,9 @@ case "$arch" in
 esac
 
 fetch() { # <url> <sha256> <dest>
-  curl -fsSL -o "$3" "$1"
+  # GitHub's release CDN occasionally answers with a transient error on
+  # hosted runners; retry before failing the build.
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$3" "$1"
   echo "$2  $3" | sha256sum -c --quiet - || { echo "::error::checksum mismatch for $1"; exit 1; }
 }
 
