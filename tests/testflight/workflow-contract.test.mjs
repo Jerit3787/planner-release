@@ -290,6 +290,10 @@ describe('TestFlight publishing workflow contract', () => {
     assert.match(productionPolicy, /PASSKEY_WEB_HOST:\s*dev\.planner\.danplace\.tech/);
     assert.match(
       productionPolicy,
+      /PASSKEY_ANDROID_SHA256:\s*\$\{\{\s*vars\.PASSKEY_ANDROID_SHA256\s*\}\}/,
+    );
+    assert.match(
+      productionPolicy,
       /node tools\/release\/release-policy\.mjs --environment prod --target ios/,
     );
     assert.match(
