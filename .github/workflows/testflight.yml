@@ -714,6 +714,31 @@ jobs:
 
           echo "file=${files[0]}" >> "$GITHUB_OUTPUT"
 
+      - name: Check the signed app carries the passkey entitlement
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          FILE: ${{ steps.artifacts.outputs.file }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$PLATFORM" == 'ios' ]]; then
+            unzip -q "$FILE" -d "$RUNNER_TEMP/ipa-check"
+            app="$(find "$RUNNER_TEMP/ipa-check/Payload" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          else
+            pkgutil --expand-full "$FILE" "$RUNNER_TEMP/mac-check"
+            app="$(find "$RUNNER_TEMP/mac-check" -type d -name '*.app' -print -quit)"
+          fi
+
+          if [[ -z "$app" ]]; then
+            echo "::error::Could not find the signed app inside $FILE."
+            exit 1
+          fi
+          if ! codesign -d --entitlements :- "$app" 2>/dev/null | grep -q 'com.apple.developer.associated-domains'; then
+            echo "::error::The signed app is missing the associated-domains entitlement; enable Associated Domains on the App ID and regenerate the provisioning profile."
+            exit 1
+          fi
+
       # The gate jobs run beside this one (local verification only). Upload
       # only once lint and all four shards succeeded; a failed, cancelled or
       # skipped gate job, or no answer within an hour, stops this leg.
