@@ -180,6 +180,7 @@ jobs:
           PASSKEYS_PLATFORMS: 'web,android,windows,linux'
           PASSKEY_WEB_HOST: dev.planner.danplace.tech
           PASSKEY_ANDROID_SHA256: ${{ vars.PASSKEY_ANDROID_SHA256 }}
+          PLANNER_APPCHECK_SITE_KEY: ${{ vars.PLANNER_APPCHECK_SITE_KEY }}
         run: |
           set -euo pipefail
 

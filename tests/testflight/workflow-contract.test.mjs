@@ -294,6 +294,10 @@ describe('TestFlight publishing workflow contract', () => {
     );
     assert.match(
       productionPolicy,
+      /PLANNER_APPCHECK_SITE_KEY:\s*\$\{\{\s*vars\.PLANNER_APPCHECK_SITE_KEY\s*\}\}/,
+    );
+    assert.match(
+      productionPolicy,
       /node tools\/release\/release-policy\.mjs --environment prod --target ios/,
     );
     assert.match(
