@@ -621,6 +621,7 @@ jobs:
             --dart-define="WORKER_URL=$WORKER_URL" \
             --dart-define="GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID" \
             --dart-define=PASSKEYS_ENABLED=true \
+            --dart-define=PASSKEY_APPLE_ENABLED=true \
             --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
             --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech \
             --export-options-plist=ios/ExportOptions.testflight.plist
@@ -648,6 +649,7 @@ jobs:
             --dart-define="WORKER_URL=$WORKER_URL" \
             --dart-define="GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID" \
             --dart-define=PASSKEYS_ENABLED=true \
+            --dart-define=PASSKEY_APPLE_ENABLED=true \
             --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
             --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
 
@@ -666,7 +668,7 @@ jobs:
           encode_define() {
             printf '%s' "$1" | base64 | tr -d '\r\n'
           }
-          DART_DEFINES="$(encode_define 'PLANNER_ENV=prod'),$(encode_define "POWERSYNC_URL=$POWERSYNC_URL"),$(encode_define "WORKER_URL=$WORKER_URL"),$(encode_define "GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID"),$(encode_define 'PASSKEYS_ENABLED=true'),$(encode_define 'PASSKEY_RP_ID=planner.danplace.tech'),$(encode_define 'PASSKEY_WEB_HOST=dev.planner.danplace.tech')"
+          DART_DEFINES="$(encode_define 'PLANNER_ENV=prod'),$(encode_define "POWERSYNC_URL=$POWERSYNC_URL"),$(encode_define "WORKER_URL=$WORKER_URL"),$(encode_define "GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID"),$(encode_define 'PASSKEYS_ENABLED=true'),$(encode_define 'PASSKEY_APPLE_ENABLED=true'),$(encode_define 'PASSKEY_RP_ID=planner.danplace.tech'),$(encode_define 'PASSKEY_WEB_HOST=dev.planner.danplace.tech')"
 
           xcodebuild \
             -workspace macos/Runner.xcworkspace \

@@ -466,6 +466,7 @@ describe('TestFlight publishing workflow contract', () => {
     assert.match(iosBuild, /--dart-define="WORKER_URL=\$WORKER_URL"/);
     assert.match(iosBuild, /--dart-define="GOOGLE_WEB_CLIENT_ID=\$GOOGLE_WEB_CLIENT_ID"/);
     assert.match(iosBuild, /--dart-define=PASSKEYS_ENABLED=true/);
+    assert.match(iosBuild, /--dart-define=PASSKEY_APPLE_ENABLED=true/);
     assert.match(iosBuild, /--dart-define=PASSKEY_RP_ID=planner\.danplace\.tech/);
     assert.match(iosBuild, /--dart-define=PASSKEY_WEB_HOST=dev\.planner\.danplace\.tech/);
 
@@ -477,6 +478,7 @@ describe('TestFlight publishing workflow contract', () => {
     assert.match(macBuild, /encode_define "WORKER_URL=\$WORKER_URL"/);
     assert.match(macBuild, /encode_define "GOOGLE_WEB_CLIENT_ID=\$GOOGLE_WEB_CLIENT_ID"/);
     assert.match(macBuild, /encode_define 'PASSKEYS_ENABLED=true'/);
+    assert.match(macBuild, /encode_define 'PASSKEY_APPLE_ENABLED=true'/);
     assert.match(macBuild, /encode_define 'PASSKEY_RP_ID=planner\.danplace\.tech'/);
     assert.match(macBuild, /encode_define 'PASSKEY_WEB_HOST=dev\.planner\.danplace\.tech'/);
     assert.match(macBuild, /DART_DEFINES="\$DART_DEFINES"/);
@@ -507,6 +509,7 @@ describe('TestFlight publishing workflow contract', () => {
       /--dart-define="WORKER_URL=\$WORKER_URL"/,
       /--dart-define="GOOGLE_WEB_CLIENT_ID=\$GOOGLE_WEB_CLIENT_ID"/,
       /--dart-define=PASSKEYS_ENABLED=true/,
+      /--dart-define=PASSKEY_APPLE_ENABLED=true/,
       /--dart-define=PASSKEY_RP_ID=planner\.danplace\.tech/,
       /--dart-define=PASSKEY_WEB_HOST=dev\.planner\.danplace\.tech/,
     ]) {
