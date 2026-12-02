@@ -8,7 +8,12 @@
 # keyring and, on Linux, D-Bus for single instance).
 set -uo pipefail
 
-timeout 20 xvfb-run -a dbus-run-session -- "$@"
+# Unlock the keyring first, as a desktop session does at login. A locked one
+# makes the app wait on an unlock prompt, and Flutter on Linux runs the app on
+# that same thread, so nothing else in startup runs until it is answered.
+timeout 20 xvfb-run -a dbus-run-session -- bash -c '
+  echo | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+  exec "$@"' _ "$@"
 status=$?
 if [ "$status" -eq 124 ]; then
   echo "Still running after 20 seconds: $*"
