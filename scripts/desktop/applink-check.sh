@@ -17,6 +17,10 @@ export APPLINK='stutastic-planner://signin?state=smoketestsmoketest&error=cancel
 
 timeout 90 xvfb-run -a dbus-run-session -- bash -c '
   set -uo pipefail
+  # A locked keyring makes the app wait on an unlock prompt, and while it
+  # waits it cannot take the second launch'"'"'s link. A desktop session
+  # unlocks the keyring at login; here it has to be done by hand.
+  echo | gnome-keyring-daemon --unlock --components=secrets > /dev/null
   "$@" > /tmp/applink-first.log 2>&1 &
   first=$!
   sleep 15
