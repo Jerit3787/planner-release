@@ -8,3 +8,5 @@ Terminal=false
 Categories=Education;Office;
 StartupNotify=true
 StartupWMClass=com.danishstudioproduction.planner
+# Sign-in comes back from the browser as a stutastic-planner:// link.
+MimeType=x-scheme-handler/stutastic-planner;

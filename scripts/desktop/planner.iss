@@ -56,6 +56,14 @@ Name: "{userprograms}\Stutastic Planner"; Filename: "{app}\planner.exe"; \
   AppUserModelID: "DanPlace.StudentPlanner"; \
   AppUserModelToastActivatorCLSID: "431A4CCF-AE5A-409B-9DD4-B2C41E3719DA"
 
+[Registry]
+; The stutastic-planner:// link that brings sign-in back from the browser,
+; for this user only. The app writes the same values at startup (app/lib/src/
+; auth/desktop/app_link_scheme.dart), so a moved install keeps working.
+Root: HKCU; Subkey: "Software\Classes\stutastic-planner"; ValueType: string; ValueName: ""; ValueData: "URL:Stutastic Planner"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\stutastic-planner"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\stutastic-planner\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\planner.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\planner.exe"; Description: "Open Stutastic Planner"; Flags: nowait postinstall skipifsilent
 ; After an in-app update (silent), start the new version.

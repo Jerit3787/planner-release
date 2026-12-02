@@ -45,5 +45,18 @@ Description: Stutastic Planner
  Classes, deadlines and grades in one place.
 CONTROL
 
+# Registers the .desktop entry's stutastic-planner:// handler, which brings
+# sign-in back from the browser.
+for script in postinst postrm; do
+  cat > "$root/DEBIAN/$script" <<'SCRIPT'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q /usr/share/applications || true
+fi
+SCRIPT
+  chmod 755 "$root/DEBIAN/$script"
+done
+
 dpkg-deb --root-owner-group --build "$root" \
   "$out/stutastic-planner_${version}_${deb_arch}.deb"

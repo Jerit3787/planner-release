@@ -266,6 +266,16 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 bash scripts/desktop/launch-check.sh "$appimage"
           sudo apt-get install -y ./dist/stutastic-planner_*.deb
           bash scripts/desktop/launch-check.sh stutastic-planner
+          # Sign-in comes back from the browser as a stutastic-planner:// link:
+          # the .deb must claim the scheme, and a second launch must hand the
+          # link to the running Planner.
+          handler="$(xdg-mime query default x-scheme-handler/stutastic-planner)"
+          if [ "$handler" != "stutastic-planner.desktop" ]; then
+            echo "::error::stutastic-planner:// opens '$handler', not stutastic-planner.desktop"
+            exit 1
+          fi
+          bash scripts/desktop/applink-check.sh stutastic-planner
+          APPIMAGE_EXTRACT_AND_RUN=1 bash scripts/desktop/applink-check.sh "$appimage"
 
       - name: Install and launch the Windows installer
         if: ${{ matrix.os == 'windows' }}
@@ -290,6 +300,30 @@ jobs:
           if (-not $running) { throw 'Planner was not running 20 seconds after a silent install' }
           Write-Host "Still running after 20 seconds: $exe"
           $running | Stop-Process -Force
+
+          # Sign-in comes back from the browser as a stutastic-planner:// link:
+          # the installer registers it, and a second launch must hand the link
+          # to the running Planner and leave no second one behind.
+          $command = (Get-ItemProperty 'HKCU:\Software\Classes\stutastic-planner\shell\open\command').'(default)'
+          if ($command -ne "`"$exe`" `"%1`"") { throw "stutastic-planner:// opens '$command'" }
+          $marker = Join-Path $env:RUNNER_TEMP 'applink-marker.txt'
+          $env:PLANNER_APPLINK_MARKER = $marker
+          $null = Start-Process -PassThru -FilePath $exe
+          Start-Sleep -Seconds 15
+          Start-Process 'stutastic-planner://signin?state=smoketestsmoketest&error=cancelled'
+          $deadline = (Get-Date).AddSeconds(20)
+          $got = $null
+          while ((Get-Date) -lt $deadline) {
+            if (Test-Path $marker) { $got = (Get-Content -Raw $marker).Trim() }
+            if ($got -eq 'stutastic-planner://signin') { break }
+            Start-Sleep -Seconds 1
+          }
+          if ($got -ne 'stutastic-planner://signin') { throw "the link did not reach the running Planner (marker: $got)" }
+          Start-Sleep -Seconds 3
+          $count = @(Get-Process -Name planner -ErrorAction SilentlyContinue).Count
+          if ($count -ne 1) { throw "expected one Planner process, found $count" }
+          Write-Host 'The link reached the running Planner'
+          Get-Process -Name planner | Stop-Process -Force
 
       - name: Upload the packages
         uses: actions/upload-artifact@v7
