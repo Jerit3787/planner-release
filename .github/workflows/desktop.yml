@@ -262,20 +262,28 @@ jobs:
           set -euo pipefail
           appimage="dist/stutastic-planner-$PACKAGE_VERSION-linux-${{ matrix.arch }}.AppImage"
           chmod 755 "$appimage"
-          # No FUSE on the runner.
-          APPIMAGE_EXTRACT_AND_RUN=1 bash scripts/desktop/launch-check.sh "$appimage"
+          expect_handler() {
+            handler="$(xdg-mime query default x-scheme-handler/stutastic-planner)"
+            if [ "$handler" != "$1" ]; then
+              echo "::error::stutastic-planner:// opens '$handler', not $1 ($2)"
+              exit 1
+            fi
+          }
+          # Sign-in comes back from the browser as a stutastic-planner:// link,
+          # and a second launch must hand it to the running Planner. The .deb
+          # goes first, before any AppImage has written a per-user handler.
           sudo apt-get install -y ./dist/stutastic-planner_*.deb
           bash scripts/desktop/launch-check.sh stutastic-planner
-          # Sign-in comes back from the browser as a stutastic-planner:// link:
-          # the .deb must claim the scheme, and a second launch must hand the
-          # link to the running Planner.
-          handler="$(xdg-mime query default x-scheme-handler/stutastic-planner)"
-          if [ "$handler" != "stutastic-planner.desktop" ]; then
-            echo "::error::stutastic-planner:// opens '$handler', not stutastic-planner.desktop"
-            exit 1
-          fi
+          expect_handler stutastic-planner.desktop "the .deb's own entry"
           bash scripts/desktop/applink-check.sh stutastic-planner
+          # The AppImage claims the scheme for itself (no FUSE on the runner).
+          APPIMAGE_EXTRACT_AND_RUN=1 bash scripts/desktop/launch-check.sh "$appimage"
+          expect_handler com.danishstudioproduction.planner-url.desktop "after the AppImage ran"
           APPIMAGE_EXTRACT_AND_RUN=1 bash scripts/desktop/applink-check.sh "$appimage"
+          # Whichever ran last owns the link: the .deb takes it back.
+          bash scripts/desktop/launch-check.sh stutastic-planner
+          expect_handler stutastic-planner.desktop "after the .deb ran again"
+          bash scripts/desktop/applink-check.sh stutastic-planner
 
       - name: Install and launch the Windows installer
         if: ${{ matrix.os == 'windows' }}
