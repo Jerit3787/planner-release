@@ -20,7 +20,7 @@ AppName=Stutastic Planner
 ; Windows lists it as 3.0.0.4601; the installer says 3.0.0 (4601).
 AppVersion={#AppVersion}.{#BuildNumber}
 AppVerName=Stutastic Planner {#AppVersion} ({#BuildNumber})
-AppPublisher=DanPlace
+AppPublisher=Danish Studio Production
 AppPublisherURL=https://docs.planner.danplace.tech
 DefaultDirName={localappdata}\Programs\Stutastic Planner
 DisableDirPage=yes
