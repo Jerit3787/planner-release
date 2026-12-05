@@ -106,6 +106,33 @@ describe('TestFlight publishing workflow contract', () => {
     }
   });
 
+  // Android is a signed AAB artifact (Play upload is still manual), built
+  // with the same source commit and build number as the other targets.
+  it('dispatches the Android build with its own build number unless turned off', () => {
+    const trigger = publishingWorkflow.match(/^on:\n([\s\S]*?)^permissions:/m)?.[1];
+    assert.match(
+      trigger,
+      /^      build_android:\n        description:[^\n]+\n        required: false\n        default: true\n        type: boolean$/m,
+    );
+    const android = parsedPublishingWorkflow.jobs.android;
+    assert.ok(android, 'missing android job');
+    assert.deepEqual(android.needs, parsedPublishingWorkflow.jobs.desktop.needs);
+    assert.equal(
+      android.if,
+      parsedPublishingWorkflow.jobs.web.if.replace('inputs.deploy_web', 'inputs.build_android'),
+    );
+    assert.deepEqual(android.permissions, { actions: 'write', contents: 'read' });
+    const script = android.steps.map((step) => step.run ?? '').join('\n');
+    assert.match(
+      script,
+      /node scripts\/testflight\/build-number\.mjs "\$GITHUB_RUN_NUMBER" "\$GITHUB_RUN_ATTEMPT"/,
+    );
+    assert.match(script, /actions\/workflows\/android\.yml\/dispatches/);
+    for (const input of ['source_sha', 'build_number']) {
+      assert.match(script, new RegExp(`inputs\\[${input}\\]=`));
+    }
+  });
+
   const verifySource = jobBlock(publishingWorkflow, 'verify-source');
   const buildUpload = jobBlock(publishingWorkflow, 'build-upload');
 
@@ -309,6 +336,10 @@ describe('TestFlight publishing workflow contract', () => {
       /node tools\/release\/release-policy\.mjs --environment prod --target web/,
     );
     assert.match(
+      productionPolicy,
+      /node tools\/release\/release-policy\.mjs --environment prod --target android/,
+    );
+    assert.match(
       buildUpload,
       /needs:\s*\n\s*- verify-source\s*\n\s*- validate-production-policy/,
     );
@@ -343,12 +374,14 @@ describe('TestFlight publishing workflow contract', () => {
     // no secrets: no PAT, no Apple material, just this run's token.
     const desktop = jobBlock(publishingWorkflow, 'desktop');
     const web = jobBlock(publishingWorkflow, 'web');
+    const android = jobBlock(publishingWorkflow, 'android');
     assert.doesNotMatch(
-      publishingWorkflow.replace(desktop, '').replace(web, ''),
+      publishingWorkflow.replace(desktop, '').replace(web, '').replace(android, ''),
       /actions:\s*write/i,
     );
     assert.doesNotMatch(desktop, /secrets\./);
     assert.doesNotMatch(web, /secrets\./);
+    assert.doesNotMatch(android, /secrets\./);
   });
 
   it('checks all Apple secrets and production runtime variables before decoding signing material', () => {
@@ -701,7 +734,7 @@ describe('TestFlight secret-free validation workflow', () => {
     assert.match(validationWorkflow, /^on:\n  workflow_dispatch:\n/m);
     assert.doesNotMatch(validationWorkflow, /^  (pull_request|push):/m);
     assert.match(validationWorkflow, /runs-on:\s*ubuntu-latest/);
-    assert.match(validationWorkflow, /node-version:\s*['"]?24/);
+    assert.match(validationWorkflow, /node-version:\s*['"]?26/);
     assert.match(validationWorkflow, /node --test tests\/testflight\/\*\.test\.mjs/);
     assert.match(validationWorkflow, /ruby -e 'require "yaml"/);
     assert.match(validationWorkflow, /\.github\/workflows\/testflight\.yml/);

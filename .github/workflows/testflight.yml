@@ -36,6 +36,11 @@ on:
         required: false
         default: true
         type: boolean
+      build_android:
+        description: 'Also build the signed Android App Bundle with this build number'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -187,6 +192,7 @@ jobs:
           node tools/release/release-policy.mjs --environment prod --target ios
           node tools/release/release-policy.mjs --environment prod --target macos
           node tools/release/release-policy.mjs --environment prod --target web
+          node tools/release/release-policy.mjs --environment prod --target android
 
   # The Flutter gate for local verification runs beside Apple signing, not
   # in front of it: build-upload builds straight away and waits for these
@@ -358,6 +364,46 @@ jobs:
             -f "inputs[source_sha]=$SOURCE_SHA" \
             -f "inputs[build_number]=$BUILD_NUMBER"
           echo "Started web.yml for 3.0.0 ($BUILD_NUMBER) from ${SOURCE_SHA:0:12}." >> "$GITHUB_STEP_SUMMARY"
+
+  # Android gets the same source commit and build number. It produces a signed
+  # AAB artifact for Play Console; the Play upload is still manual, so this
+  # hand-off holds no Play credential.
+  android:
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.build_android && needs.validate-production-policy.result == 'success' && ((needs.flutter-lint.result == 'success' && needs.flutter-tests.result == 'success') || (!inputs.local_verification && needs.flutter-lint.result == 'skipped' && needs.flutter-tests.result == 'skipped')) }}
+    needs:
+      - verify-source
+      - validate-production-policy
+      - flutter-lint
+      - flutter-tests
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout the public release repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Start the Android build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          BUILD_NUMBER="$(node scripts/testflight/build-number.mjs "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT")"
+          # One request: a dispatch is not idempotent, so no retry.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[source_sha]=$SOURCE_SHA" \
+            -f "inputs[build_number]=$BUILD_NUMBER"
+          echo "Started android.yml for 3.0.0 ($BUILD_NUMBER) from ${SOURCE_SHA:0:12}." >> "$GITHUB_STEP_SUMMARY"
 
   # iOS and macOS build on their own runners at the same time. Each leg
   # signs, builds and then, for local verification, waits for the Flutter
