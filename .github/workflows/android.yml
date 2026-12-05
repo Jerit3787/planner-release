@@ -173,6 +173,9 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.app_version }}
           BUILD_NUMBER: ${{ inputs.build_number }}
           USE_UPLOAD_KEYSTORE: 'true'
+          # build.gradle.kts picks the release signing config only when this is
+          # set; the upload key itself is selected by USE_UPLOAD_KEYSTORE.
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

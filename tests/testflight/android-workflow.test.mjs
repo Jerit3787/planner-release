@@ -104,6 +104,7 @@ describe('Android release workflow contract', () => {
     const buildStep = steps[build];
     assert.equal(buildStep['working-directory'], 'planner/app');
     assert.equal(buildStep.env.USE_UPLOAD_KEYSTORE, 'true');
+    assert.equal(buildStep.env.KEYSTORE_PASSWORD, '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}');
     assert.equal(buildStep.env.UPLOAD_KEYSTORE_PASSWORD, '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}');
     assert.equal(buildStep.env.UPLOAD_KEY_ALIAS, '${{ secrets.ANDROID_KEY_ALIAS }}');
     assert.equal(buildStep.env.UPLOAD_KEY_PASSWORD, '${{ secrets.ANDROID_KEY_PASSWORD }}');
