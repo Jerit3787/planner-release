@@ -470,9 +470,13 @@ jobs:
           PREVIOUS: ${{ steps.release.outputs.previous }}
           TAG: ${{ steps.release.outputs.tag }}
           DESKTOP_UPDATE_SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_SIGNING_KEY }}
+          # Post-quantum readiness (planner plan 2026-12-08): desktop.json is
+          # also signed with ML-DSA-65; apps from then on need both files.
+          DESKTOP_UPDATE_MLDSA_KEY: ${{ secrets.DESKTOP_UPDATE_MLDSA_KEY }}
         run: |
           set -euo pipefail
           [ -n "$DESKTOP_UPDATE_SIGNING_KEY" ] || { echo '::error::DESKTOP_UPDATE_SIGNING_KEY is not set.'; exit 1; }
+          [ -n "$DESKTOP_UPDATE_MLDSA_KEY" ] || { echo '::error::DESKTOP_UPDATE_MLDSA_KEY is not set.'; exit 1; }
           base="https://github.com/$REPO/releases/download/$TAG"
           asset() { # <platform key> <file>
             local file="dist/$2"
@@ -492,6 +496,7 @@ jobs:
             $(asset linux-x64-deb "stutastic-planner_${PACKAGE_VERSION}_amd64.deb") \
             $(asset linux-arm64-deb "stutastic-planner_${PACKAGE_VERSION}_arm64.deb") \
             --key-env DESKTOP_UPDATE_SIGNING_KEY \
+            --mldsa-key-env DESKTOP_UPDATE_MLDSA_KEY \
             --out "$RUNNER_TEMP/channel"
           if ! gh release view desktop-channel -R "$REPO" >/dev/null 2>&1; then
             gh release create desktop-channel -R "$REPO" \
@@ -501,7 +506,8 @@ jobs:
               --notes "The Windows and Linux apps read their update manifest from here. Downloads are on the desktop-v releases."
           fi
           gh release upload desktop-channel -R "$REPO" --clobber \
-            "$RUNNER_TEMP/channel/desktop.json" "$RUNNER_TEMP/channel/desktop.json.sig"
+            "$RUNNER_TEMP/channel/desktop.json" "$RUNNER_TEMP/channel/desktop.json.sig" \
+            "$RUNNER_TEMP/channel/desktop.json.mldsa65.sig"
 
       - name: Check Latest after publishing
         if: ${{ always() }}

@@ -1,10 +1,16 @@
-// Writes desktop.json and its Ed25519 signature for the Windows and Linux
-// apps' update check (planner desktop design, 2026-11-22).
+// Writes desktop.json and its signatures for the Windows and Linux apps'
+// update check (planner desktop design, 2026-11-22).
 //
 // The app downloads desktop.json and desktop.json.sig from the
 // `desktop-channel` release, verifies the signature with the public key built
 // into it, and refuses any download whose SHA-256 differs from the one listed
 // here. The private key never leaves the DESKTOP_UPDATE_SIGNING_KEY secret.
+//
+// Post-quantum readiness (planner plan 2026-12-08): the same bytes are also
+// signed with ML-DSA-65 into desktop.json.mldsa65.sig, from the
+// DESKTOP_UPDATE_MLDSA_KEY secret. desktop.json.sig is unchanged, so
+// installed apps keep updating; apps from then on require both. Both
+// signatures are checked here before anything is written.
 //
 // Each build carries the same build number as the Apple builds of that
 // dispatch, 3.0.0 (4601), so a rebuild of one version is still an update; a
@@ -14,11 +20,12 @@
 //   node scripts/desktop/make-manifest.mjs --version 3.0.0 --build 4601 \
 //     --notes-file notes.txt --asset windows-x64=<url>=<sha256> [--asset ...] \
 //     [--previous current-desktop.json] \
-//     --key-env DESKTOP_UPDATE_SIGNING_KEY --out dist
-import { createPrivateKey, createPublicKey, sign as edSign } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+//     --key-env DESKTOP_UPDATE_SIGNING_KEY \
+//     --mldsa-key-env DESKTOP_UPDATE_MLDSA_KEY --out dist
+import { createPrivateKey, createPublicKey, sign as edSign, verify } from 'node:crypto';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 /** The downloads the app knows how to install, by its own key. */
 export const PLATFORM_KEYS = [
@@ -88,13 +95,66 @@ export function rawPublicKey(keyBase64) {
     return der.subarray(der.length - 32).toString('base64');
 }
 
-export function writeManifest({ version, build, notes, assets, keyBase64, out, now, previous = null }) {
+/** Base64 ML-DSA-65 signature (pure, empty context) of [bytes]. */
+export function signMlDsa(bytes, keyBase64) {
+    const key = privateKey(keyBase64);
+    if (key.asymmetricKeyType !== 'ml-dsa-65') {
+        throw new Error(`the ML-DSA signing key is ${key.asymmetricKeyType}, not ml-dsa-65`);
+    }
+    return edSign(null, bytes, key).toString('base64');
+}
+
+/** The raw 1952-byte ML-DSA-65 public key, base64, as the app pins it. */
+export function rawMlDsaPublicKey(keyBase64) {
+    const jwk = createPublicKey(privateKey(keyBase64)).export({ format: 'jwk' });
+    return Buffer.from(jwk.pub, 'base64url').toString('base64');
+}
+
+function edPublicKey(rawBase64) {
+    return createPublicKey({
+        key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(rawBase64, 'base64').toString('base64url') },
+        format: 'jwk',
+    });
+}
+
+function mlPublicKey(rawBase64) {
+    return createPublicKey({
+        key: { kty: 'AKP', alg: 'ML-DSA-65', pub: Buffer.from(rawBase64, 'base64').toString('base64url') },
+        format: 'jwk',
+    });
+}
+
+/** True only when both signatures verify over [bytes], as new apps require. */
+export function verifyBoth(bytes, edSigBase64, edPubBase64, mlSigBase64, mlPubBase64) {
+    try {
+        const edSig = Buffer.from(String(edSigBase64).trim(), 'base64');
+        const mlSig = Buffer.from(String(mlSigBase64).trim(), 'base64');
+        if (edSig.length === 0 || mlSig.length === 0) return false;
+        return verify(null, bytes, edPublicKey(edPubBase64), edSig)
+            && verify(null, bytes, mlPublicKey(mlPubBase64), mlSig);
+    } catch {
+        return false;
+    }
+}
+
+export function writeManifest({
+    version, build, notes, assets, keyBase64, mlDsaKeyBase64, out, now, previous = null,
+}) {
+    if (!mlDsaKeyBase64) throw new Error('the ML-DSA signing key is not set');
     const manifest = buildManifest({ version, build, notes, assets, now });
     assertNewer(previous, manifest);
     const bytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
+    const edSig = sign(bytes, keyBase64);
+    const mlSig = signMlDsa(bytes, mlDsaKeyBase64);
+    // A channel the apps can't verify would stop every update: check both
+    // signatures against the keys' own public halves before writing.
+    if (!verifyBoth(bytes, edSig, rawPublicKey(keyBase64), mlSig, rawMlDsaPublicKey(mlDsaKeyBase64))) {
+        throw new Error('the new signatures did not verify; nothing was written');
+    }
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, 'desktop.json'), bytes);
-    writeFileSync(join(out, 'desktop.json.sig'), `${sign(bytes, keyBase64)}\n`);
+    writeFileSync(join(out, 'desktop.json.sig'), `${edSig}\n`);
+    writeFileSync(join(out, 'desktop.json.mldsa65.sig'), `${mlSig}\n`);
 }
 
 function cli(argv) {
@@ -109,6 +169,7 @@ function cli(argv) {
         else if (flag === '--previous') args.previous = JSON.parse(readFileSync(value, 'utf8'));
         else if (flag === '--notes-file') args.notes = readFileSync(value, 'utf8').trim();
         else if (flag === '--key-env') args.keyBase64 = process.env[value];
+        else if (flag === '--mldsa-key-env') args.mlDsaKeyBase64 = process.env[value];
         else if (flag === '--out') args.out = value;
         else throw new Error(`unknown flag: ${flag}`);
     }
@@ -116,7 +177,16 @@ function cli(argv) {
     writeManifest(args);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+// Real paths: a /tmp link (macOS) made a plain URL comparison skip the CLI.
+function startedDirectly() {
+    try {
+        return realpathSync(process.argv[1] || '') === fileURLToPath(import.meta.url);
+    } catch {
+        return false;
+    }
+}
+
+if (startedDirectly()) {
     try {
         cli(process.argv.slice(2));
     } catch (err) {
