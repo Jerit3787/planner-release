@@ -141,6 +141,32 @@ jobs:
           flutter config --no-analytics --enable-${{ matrix.os }}-desktop
           flutter pub get
 
+      # Post-quantum readiness (planner docs/operations/post-quantum.md): the
+      # app's Dart network stack on this OS must negotiate the hybrid
+      # X25519MLKEM768 key exchange. The probe is a plain dart:io script, run
+      # with `dart <file>` because `dart run` would build the app's native
+      # hooks. Source revisions from before the probe existed skip it.
+      - name: Check post-quantum TLS
+        shell: bash
+        working-directory: planner/app
+        run: |
+          set -uo pipefail
+          if [ ! -f tool/pq_client_probe.dart ]; then
+            echo '::notice::This planner revision has no post-quantum probe; skipped.'
+            exit 0
+          fi
+          for _ in 1 2 3; do
+            dart tool/pq_client_probe.dart
+            status=$?
+            # 2 is a network failure, worth retrying; 1 is a classical handshake.
+            [ "$status" -eq 2 ] || break
+            sleep 5
+          done
+          if [ "$status" -ne 0 ]; then
+            echo '::error::The Dart client did not negotiate X25519MLKEM768 on this OS (exit '"$status"').'
+            exit 1
+          fi
+
       - name: Smoke test (Linux)
         if: ${{ matrix.os == 'linux' }}
         shell: bash
@@ -153,7 +179,7 @@ jobs:
             # The sqlite3 build hook downloads a precompiled library from
             # GitHub releases on the first build; retry the smoke so a
             # transient CDN error does not fail the whole release.
-            for attempt in 1 2 3; do
+            for _ in 1 2 3; do
               ok=1
               for phase in seed verify; do
                 xvfb-run -a flutter test integration_test/desktop_startup_test.dart -d linux \
@@ -177,7 +203,7 @@ jobs:
         working-directory: planner/app
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
+          for _ in 1 2 3; do
             ok=1
             for phase in seed verify; do
               flutter test integration_test/desktop_startup_test.dart -d windows \
