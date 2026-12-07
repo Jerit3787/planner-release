@@ -26,4 +26,4 @@ jobs:
           ruby -e 'require "yaml"; ARGV.each { |path| YAML.load_file(path, aliases: true) }' .github/workflows/testflight.yml .github/workflows/testflight-validation.yml .github/workflows/web.yml .github/workflows/android.yml
 
       - name: Run TestFlight validation tests
-        run: node --test tests/testflight/*.test.mjs
+        run: node --test tests/testflight/*.test.mjs tests/play/*.test.mjs

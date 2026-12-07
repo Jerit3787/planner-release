@@ -142,6 +142,48 @@ describe('Android release workflow contract', () => {
     const cleanup = steps[stepIndex('Remove the Android upload keystore')];
     assert.equal(cleanup.if, 'always()');
     assert.match(cleanup.run, /rm -f planner\/docs\/upload-keystore\.jks/);
-    assert.doesNotMatch(source, /upload-google-play|PLAY_SERVICE_ACCOUNT|gh release/);
+    assert.doesNotMatch(source, /gh release/);
+  });
+
+  it('rolls the bundle out to Play closed testing once a service account is set', () => {
+    // The artifact is kept first, so a Play failure never loses the build.
+    const publishIndex = stepIndex('Publish to closed testing on Google Play');
+    assert.ok(publishIndex > stepIndex('Upload the signed App Bundle'));
+    assert.ok(publishIndex < stepIndex('Remove the Android upload keystore'));
+
+    // Gated on the secret's presence, without the secret in the condition.
+    assert.equal(
+      job.env.HAS_PLAY_SERVICE_ACCOUNT,
+      "${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}",
+    );
+    const publish = steps[publishIndex];
+    assert.equal(publish.if, "env.HAS_PLAY_SERVICE_ACCOUNT == 'true'");
+    // Pinned to a commit: this step holds the Play credential.
+    assert.equal(
+      publish.uses,
+      'r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5',
+    );
+    assert.equal(publish.with.serviceAccountJsonPlainText, '${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}');
+    assert.equal(publish.with.packageName, 'com.danishstudioproduction.planner');
+    assert.equal(publish.with.track, 'alpha');
+    assert.equal(publish.with.status, 'completed');
+    assert.match(publish.with.releaseFiles, /dist\/\*\.aab/);
+    assert.equal(
+      publish.with.releaseName,
+      '${{ inputs.build_number }} (${{ steps.version.outputs.app_version }})',
+    );
+    assert.equal(publish.with.whatsNewDirectory, 'play-notes');
+
+    // Release notes come from the app's changelog for this build.
+    const notes = script('Write the Play release notes');
+    assert.ok(stepIndex('Write the Play release notes') < publishIndex);
+    assert.match(notes, /release\/scripts\/play\/release-notes\.mjs/);
+    assert.match(notes, /planner\/app\/assets\/changelog\.json/);
+    assert.match(notes, /play-notes/);
+
+    // Without the secret the run says so instead of failing.
+    const skipped = steps[stepIndex('Note that Play publishing is not set up')];
+    assert.equal(skipped.if, "env.HAS_PLAY_SERVICE_ACCOUNT != 'true'");
+    assert.match(skipped.run, /GITHUB_STEP_SUMMARY/);
   });
 });

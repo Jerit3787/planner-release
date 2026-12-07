@@ -3,9 +3,11 @@ name: Android (signed App Bundle)
 # Builds the Flutter Android App Bundle Play Console accepts: signed with the
 # same release keystore the legacy app used (same application id), one build
 # number shared with the Apple, web and desktop builds of a TestFlight run.
-# The AAB is a workflow artifact, not a GitHub release asset. Uploading it to
-# Play Console stays manual until a Play Developer API service account exists
-# on this repository; this lane deliberately holds no Play credential.
+# The AAB is kept as a workflow artifact, not a GitHub release asset. Once the
+# PLAY_SERVICE_ACCOUNT_JSON secret is set, the same bundle is rolled out to
+# the Play closed testing track (alpha), with release notes from the app's
+# changelog for this build. Without the secret, that step is skipped and the
+# run says so.
 #
 # Started by testflight.yml after the source and policy gates pass, or by hand
 # from the Actions tab.
@@ -40,6 +42,8 @@ jobs:
       PLANNER_APPLE_SERVICES_ID: ${{ vars.PLANNER_APPLE_SERVICES_ID }}
       PLANNER_APPCHECK_SITE_KEY: ${{ vars.PLANNER_APPCHECK_SITE_KEY }}
       PASSKEY_ANDROID_SHA256: ${{ vars.PASSKEY_ANDROID_SHA256 }}
+      # Step conditions cannot read secrets; this says only whether it is set.
+      HAS_PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - name: Check the build settings are present
         shell: bash
@@ -80,6 +84,12 @@ jobs:
               exit 1
             }
           done
+
+      - name: Checkout the release scripts
+        uses: actions/checkout@v7
+        with:
+          path: release
+          persist-credentials: false
 
       - name: Checkout the private planner revision
         uses: actions/checkout@v7
@@ -220,6 +230,38 @@ jobs:
           name: android-aab
           path: dist/*.aab
           if-no-files-found: error
+
+      - name: Write the Play release notes
+        if: env.HAS_PLAY_SERVICE_ACCOUNT == 'true'
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          # The language of the Play store listing; en-US unless set.
+          NOTES_LANGUAGE: ${{ vars.PLAY_RELEASE_NOTES_LANGUAGE || 'en-US' }}
+        run: |
+          set -euo pipefail
+          node release/scripts/play/release-notes.mjs \
+            planner/app/assets/changelog.json "$BUILD_NUMBER" play-notes "$NOTES_LANGUAGE"
+
+      # Rolled out to the closed testers straight away (status completed);
+      # Play still reviews it before they see it.
+      - name: Publish to closed testing on Google Play
+        if: env.HAS_PLAY_SERVICE_ACCOUNT == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.danishstudioproduction.planner
+          releaseFiles: dist/*.aab
+          releaseName: ${{ inputs.build_number }} (${{ steps.version.outputs.app_version }})
+          track: alpha
+          status: completed
+          whatsNewDirectory: play-notes
+
+      - name: Note that Play publishing is not set up
+        if: env.HAS_PLAY_SERVICE_ACCOUNT != 'true'
+        shell: bash
+        run: |
+          echo 'Not sent to Google Play: the PLAY_SERVICE_ACCOUNT_JSON secret is not set. Upload the android-aab artifact by hand.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the Android upload keystore
         if: always()
