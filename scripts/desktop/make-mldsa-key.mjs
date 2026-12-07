@@ -15,9 +15,9 @@
 // It never overwrites an existing key: replacing a pinned key strands every
 // installed app that trusts it.
 import { generateKeyPairSync, sign, verify } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const KEY_FILE = 'mldsa65.key.b64';
 
@@ -63,7 +63,18 @@ function cli(argv) {
     );
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+// Compare real paths: started as /tmp/... on macOS, argv[1] keeps the /tmp
+// link while import.meta.url resolves to /private/tmp/..., and a plain URL
+// comparison made the script exit silently without making a key.
+function startedDirectly() {
+    try {
+        return realpathSync(process.argv[1] || '') === fileURLToPath(import.meta.url);
+    } catch {
+        return false;
+    }
+}
+
+if (startedDirectly()) {
     try {
         cli(process.argv.slice(2));
     } catch (err) {

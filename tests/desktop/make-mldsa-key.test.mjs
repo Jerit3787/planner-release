@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -62,4 +62,15 @@ test('needs --out', () => {
   assert.notEqual(result.status, 0);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /--out/);
+});
+
+test('runs when started through a symlinked path, as /tmp is on macOS', () => {
+  // The owner ran it from /tmp/planner-release (a link to /private/tmp) and
+  // it exited silently without making a key.
+  const link = join(mkdtempSync(join(tmpdir(), 'mldsa-link-')), 'scripts');
+  symlinkSync(join(script, '..'), link);
+  const out = join(mkdtempSync(join(tmpdir(), 'mldsa-')), 'keys');
+  const stdout = execFileSync(process.execPath, [join(link, 'make-mldsa-key.mjs'), '--out', out], { encoding: 'utf8' });
+  assert.equal(Buffer.from(stdout.trim(), 'base64').length, 1952);
+  assert.equal(statSync(join(out, 'mldsa65.key.b64')).isFile(), true);
 });
