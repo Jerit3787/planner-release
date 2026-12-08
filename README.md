@@ -94,9 +94,10 @@ to process the build (up to an hour), sets What to Test from the build's
 `changelog.json` highlights, adds the build to every external group named in
 the `testflight` environment variable `TESTFLIGHT_EXTERNAL_GROUPS`
 (comma-separated, exact names) and submits it for beta app review. It needs an
-App Store Connect API key with the App Manager role, as the `testflight`
-environment secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` (the
-whole `.p8` file). Without them, or without a group, the step warns and the run
+App Store Connect API key as the `testflight` environment secrets `ASC_KEY_ID`
+and `ASC_PRIVATE_KEY` (the whole `.p8` file): either a team key with the App
+Manager role plus its `ASC_ISSUER_ID`, or an individual key (Edit Profile →
+Individual API Key, acting with that user's role) with no issuer id. Without them, or without a group, the step warns and the run
 stays green. The groups must already exist in App Store Connect, and the app's
 Test Information (feedback email, beta description, review contact) must be
 filled in once, or Apple refuses the review submission.

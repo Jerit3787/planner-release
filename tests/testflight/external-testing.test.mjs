@@ -38,6 +38,19 @@ describe('App Store Connect API token', () => {
   });
 });
 
+describe('App Store Connect individual API key token', () => {
+  // Individual keys (Edit Profile → Individual API Key) have no issuer: the
+  // token says sub "user" instead of iss.
+  it('signs for the user instead of an issuer when there is no issuer id', () => {
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const token = ascToken({ keyId: 'KEY123', issuerId: '', privateKey: pem, now: 1_000_000 });
+    const [header, payload, signature] = token.split('.');
+    assert.deepEqual(b64url(payload), { sub: 'user', iat: 1_000_000, exp: 1_000_000 + 1200, aud: 'appstoreconnect-v1' });
+    assert.ok(verify('sha256', Buffer.from(`${header}.${payload}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url')));
+  });
+});
+
 describe('What to Test', () => {
   it('lists the build changelog highlights within TestFlight limit', () => {
     const changelog = [

@@ -7,7 +7,8 @@
 // its status and Apple's error code: never response details, group names or
 // tester data.
 //
-//   ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY   App Store Connect API key
+//   ASC_KEY_ID, ASC_PRIVATE_KEY                  App Store Connect API key
+//   ASC_ISSUER_ID                                team keys only; empty for an individual key
 //   TESTFLIGHT_EXTERNAL_GROUPS                   comma-separated group names
 //   BUNDLE_ID, PLATFORM (ios|macos), BUILD_NUMBER, CHANGELOG (changelog.json)
 //
@@ -24,11 +25,15 @@ const API = 'https://api.appstoreconnect.apple.com';
 export const WHAT_TO_TEST_LIMIT = 4000;
 const PLATFORMS = { ios: 'IOS', macos: 'MAC_OS' };
 
-/** An App Store Connect API token (ES256 JWT), valid for 20 minutes. */
+/**
+ * An App Store Connect API token (ES256 JWT), valid for 20 minutes. A team
+ * key signs for its issuer; an individual key (no issuer id) for the user.
+ */
 export function ascToken({ keyId, issuerId, privateKey, now = Math.floor(Date.now() / 1000) }) {
   const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const head = part({ alg: 'ES256', kid: keyId, typ: 'JWT' });
-  const body = part({ iss: issuerId, iat: now, exp: now + 1200, aud: 'appstoreconnect-v1' });
+  const who = issuerId ? { iss: issuerId } : { sub: 'user' };
+  const body = part({ ...who, iat: now, exp: now + 1200, aud: 'appstoreconnect-v1' });
   const signature = createSign('sha256')
     .update(`${head}.${body}`)
     .sign({ key: privateKey, dsaEncoding: 'ieee-p1363' })
@@ -168,8 +173,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     summary([`## TestFlight external testing: ${label}`, '', `Skipped: ${why}.`]);
   };
 
-  if (!env.ASC_KEY_ID || !env.ASC_ISSUER_ID || !env.ASC_PRIVATE_KEY) {
-    skip('the App Store Connect API key secrets (ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY) are not set');
+  if (!env.ASC_KEY_ID || !env.ASC_PRIVATE_KEY) {
+    skip('the App Store Connect API key secrets (ASC_KEY_ID, ASC_PRIVATE_KEY) are not set');
   } else if (groups.length === 0) {
     skip('the TESTFLIGHT_EXTERNAL_GROUPS variable names no group');
   } else {
