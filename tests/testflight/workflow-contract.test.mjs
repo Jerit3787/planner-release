@@ -274,8 +274,16 @@ describe('TestFlight publishing workflow contract', () => {
   it('validates the exact source run before the Apple environment can start', () => {
     assert.match(verifySource, /runs-on:\s*ubuntu-latest/);
     // Apple silicon: the macOS leg (41 min on Intel in trial 1) is the
-    // critical path, and the macOS package is universal either way.
-    assert.match(buildUpload, /runs-on:\s*macos-26\s*$/m);
+    // critical path, and the macOS package is universal either way. The app
+    // calls iOS 27.1 APIs (the iPhone Duo hinge), which only the iOS 27 SDK
+    // compiles: macos-26 tops out at Xcode 26.6 (run 109, 2026-12-08). The
+    // build pins Xcode 27.2, the one local builds use, and refuses anything
+    // older than 27.
+    assert.match(buildUpload, /runs-on:\s*xcode-27\s*$/m);
+    const select = buildUpload.indexOf('- name: Select Xcode 27.2');
+    assert.ok(select !== -1 && select < buildUpload.indexOf('- name: Check Xcode and App Store uploader support'));
+    assert.match(buildUpload, /sudo xcode-select --switch \/Applications\/Xcode_27\.2\.app/);
+    assert.match(buildUpload, /\(\( xcode_major >= 27 \)\)/);
     assert.match(buildUpload, /needs:\s*-\s*verify-source/);
     assert.match(buildUpload, /environment:\s*testflight/);
     assert.doesNotMatch(verifySource, /environment:\s*testflight/);
