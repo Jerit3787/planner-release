@@ -41,6 +41,11 @@ on:
         required: false
         default: true
         type: boolean
+      external_testing:
+        description: 'Also send the builds to the TestFlight external groups in TESTFLIGHT_EXTERNAL_GROUPS (needs the ASC_* API key secrets)'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -877,6 +882,27 @@ jobs:
 
           [[ "$IOS_UPLOAD_STATUS" == 'accepted for processing' ]]
 
+      # Waits for Apple to process the build, then adds it to the external
+      # groups and submits it for beta app review. Skips with a warning when
+      # the API key secrets or the group variable are not set.
+      - name: Send iOS/iPadOS to TestFlight external testers
+        if: ${{ inputs.external_testing && steps.upload-ios.outputs.upload_status == 'accepted for processing' }}
+        timeout-minutes: 75
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          TESTFLIGHT_EXTERNAL_GROUPS: ${{ vars.TESTFLIGHT_EXTERNAL_GROUPS }}
+          BUNDLE_ID: com.danishstudioproduction.planner
+          PLATFORM: ios
+          BUILD_NUMBER: ${{ steps.build-metadata.outputs.build_number }}
+          CHANGELOG: planner/app/assets/changelog.json
+        run: |
+          set -euo pipefail
+          set +x
+          node scripts/testflight/external-testing.mjs
+
       - name: Upload macOS to TestFlight
         if: ${{ matrix.platform == 'macos' }}
         id: upload-macos
@@ -924,6 +950,27 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           [[ "$MACOS_UPLOAD_STATUS" == 'accepted for processing' ]]
+
+      # Waits for Apple to process the build, then adds it to the external
+      # groups and submits it for beta app review. Skips with a warning when
+      # the API key secrets or the group variable are not set.
+      - name: Send macOS to TestFlight external testers
+        if: ${{ inputs.external_testing && steps.upload-macos.outputs.upload_status == 'accepted for processing' }}
+        timeout-minutes: 75
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          TESTFLIGHT_EXTERNAL_GROUPS: ${{ vars.TESTFLIGHT_EXTERNAL_GROUPS }}
+          BUNDLE_ID: com.danishstudioproduction.planner
+          PLATFORM: macos
+          BUILD_NUMBER: ${{ steps.build-metadata.outputs.build_number }}
+          CHANGELOG: planner/app/assets/changelog.json
+        run: |
+          set -euo pipefail
+          set +x
+          node scripts/testflight/external-testing.mjs
 
       - name: Remove temporary signing material and build output
         if: always()

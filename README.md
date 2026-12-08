@@ -88,6 +88,19 @@ The installer P12 is the `3rd Party Mac Developer Installer` identity pinned by
 `planner/app/macos/ExportOptions.testflight.plist`; it is separate from the app
 distribution identity used to sign the iOS/iPadOS and macOS apps.
 
+External testing (`external_testing`, on by default): once each platform's
+upload is accepted, `scripts/testflight/external-testing.mjs` waits for Apple
+to process the build (up to an hour), sets What to Test from the build's
+`changelog.json` highlights, adds the build to every external group named in
+the `testflight` environment variable `TESTFLIGHT_EXTERNAL_GROUPS`
+(comma-separated, exact names) and submits it for beta app review. It needs an
+App Store Connect API key with the App Manager role, as the `testflight`
+environment secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` (the
+whole `.p8` file). Without them, or without a group, the step warns and the run
+stays green. The groups must already exist in App Store Connect, and the app's
+Test Information (feedback email, beta description, review contact) must be
+filled in once, or Apple refuses the review submission.
+
 Each TestFlight run also deploys the Flutter web app to
 `dev.planner.danplace.tech` (the Cloudflare Worker `planner-web-dev`) through
 `.github/workflows/web.yml`, from the same source commit and with the same
