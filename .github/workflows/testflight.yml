@@ -414,7 +414,7 @@ jobs:
     needs:
       - verify-source
       - validate-production-policy
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: testflight
     permissions:
       actions: read
@@ -458,6 +458,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-swiftpm-${{ matrix.platform }}-
 
+      # The app calls iOS 27.1 APIs (the iPhone Duo hinge), which only the
+      # iOS 27 SDK compiles. Pin the Xcode local release builds use.
+      - name: Select Xcode 27.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch /Applications/Xcode_27.2.app
+          xcodebuild -version
+
       - name: Check Xcode and App Store uploader support
         shell: bash
         run: |
@@ -467,8 +476,8 @@ jobs:
           xcode_version="${xcode_version_output#Xcode }"
           xcode_version="${xcode_version%%$'\n'*}"
           xcode_major="${xcode_version%%.*}"
-          [[ "$xcode_major" =~ ^[0-9]+$ ]] && (( xcode_major >= 26 )) || {
-            echo '::error::TestFlight builds require Xcode 26 or later.'
+          [[ "$xcode_major" =~ ^[0-9]+$ ]] && (( xcode_major >= 27 )) || {
+            echo '::error::TestFlight builds require Xcode 27 or later.'
             exit 1
           }
 
