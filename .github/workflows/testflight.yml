@@ -213,7 +213,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Flutter 3.50.1
-        uses: subosito/flutter-action@v2.23.0
+        uses: subosito/flutter-action@v2.24.0
         with:
           channel: stable
           flutter-version: '3.50.1'
@@ -258,7 +258,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Flutter 3.50.1
-        uses: subosito/flutter-action@v2.23.0
+        uses: subosito/flutter-action@v2.24.0
         with:
           channel: stable
           flutter-version: '3.50.1'
@@ -444,7 +444,7 @@ jobs:
           node-version: '26'
 
       - name: Set up Flutter 3.50.1
-        uses: subosito/flutter-action@v2.23.0
+        uses: subosito/flutter-action@v2.24.0
         with:
           channel: stable
           flutter-version: '3.50.1'
