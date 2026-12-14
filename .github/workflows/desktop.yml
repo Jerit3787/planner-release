@@ -111,7 +111,7 @@ jobs:
 
       - name: Set up Flutter 3.50.1 (Windows)
         if: ${{ matrix.os == 'windows' }}
-        uses: subosito/flutter-action@v2.23.0
+        uses: subosito/flutter-action@v2.24.0
         with:
           channel: stable
           flutter-version: '3.50.1'
