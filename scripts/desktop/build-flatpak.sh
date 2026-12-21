@@ -43,6 +43,7 @@ finish-args:
   - --socket=fallback-x11
   - --device=dri
   - --filesystem=home
+  - --talk-name=org.freedesktop.Flatpak
   - --talk-name=org.freedesktop.secrets
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync,
+  symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,6 +65,49 @@ function runScript(name, args, { binDir, capture, env = {} }) {
 
 function assertOk(result, name) {
   assert.equal(result.status, 0, `${name} failed:\n${result.stdout}\n${result.stderr}`);
+}
+
+function snapWrapperFromBuild() {
+  const { root, binDir, capture, out } = setup();
+  const bundle = makeBundle(join(root, 'bundle'));
+  writeStub(binDir, 'snapcraft', `
+[ -f snap/snapcraft.yaml ]
+cp snap/snapcraft.yaml "$TEST_CAPTURE/snapcraft.yaml"
+version="$(awk -F"'" '/^version: / { print $2; exit }' snap/snapcraft.yaml)"
+arch="$(awk '/^  amd64:$/ { print "amd64"; exit }' snap/snapcraft.yaml)"
+[ -n "$version" ] && [ -n "$arch" ]
+printf 'fake snap' > "stutastic-planner_\${version}_\${arch}.snap"
+`);
+  const result = runScript('build-snap.sh', [bundle, packageVersion, 'x64', out], { binDir, capture });
+  assertOk(result, 'build-snap.sh');
+  const parsed = spawnSync(
+    'ruby',
+    [
+      '-e',
+      'require "yaml"; print YAML.load_file(ARGV.fetch(0)).fetch("parts").fetch("stutastic-planner").fetch("override-build")',
+      join(capture, 'snapcraft.yaml'),
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(parsed.status, 0, parsed.stderr);
+  const match = parsed.stdout.match(
+    /cat > "\$CRAFT_PART_INSTALL\/bin\/stutastic-planner" <<'WRAPPER'\n([\s\S]*?)\nWRAPPER/,
+  );
+  assert.ok(match, 'the Snap override-build does not create the launcher wrapper');
+  return `${match[1]}\n`;
+}
+
+function makeSnapRevision(snapRoot, revision, wrapper, plannerBody) {
+  const snapDir = join(snapRoot, revision);
+  mkdirSync(join(snapDir, 'bin'), { recursive: true });
+  mkdirSync(join(snapDir, 'opt', 'stutastic-planner'), { recursive: true });
+  const launcher = join(snapDir, 'bin', 'stutastic-planner');
+  writeFileSync(launcher, wrapper);
+  chmodSync(launcher, 0o755);
+  const planner = join(snapDir, 'opt', 'stutastic-planner', 'planner');
+  writeFileSync(planner, `#!/bin/sh\nset -eu\n${plannerBody}\n`);
+  chmodSync(planner, 0o755);
+  return { snapDir, launcher, planner };
 }
 
 test('the Linux package scripts are executable bash with valid syntax', () => {
@@ -216,6 +260,7 @@ printf 'fake flatpak' > "$out"
     '--socket=fallback-x11',
     '--device=dri',
     '--filesystem=home',
+    '--talk-name=org.freedesktop.Flatpak',
     '--talk-name=org.freedesktop.secrets',
     '--talk-name=org.freedesktop.Notifications',
     '--talk-name=org.kde.StatusNotifierWatcher',
@@ -311,11 +356,13 @@ printf 'fake snap' > "stutastic-planner_\${version}_\${arch}.snap"
   assert.match(yaml, /^  stutastic-planner:$/m);
   assert.match(yaml, /^    command: bin\/stutastic-planner$/m);
   assert.match(yaml, /^    extensions: \[gnome\]$/m);
+  assert.match(yaml, /^    refresh-mode: ignore-running$/m);
   assert.match(yaml, /^      - dbus-stutastic-planner$/m);
   assert.match(yaml, /^      - network$/m);
   assert.match(yaml, /^      - network-bind$/m);
   assert.match(yaml, /^      - home$/m);
   assert.match(yaml, /^      - password-manager-service$/m);
+  assert.match(yaml, /^      - snapd-control$/m);
   assert.match(yaml, /^    plugin: dump$/m);
   assert.match(yaml, /^    source: bundle$/m);
   assert.match(yaml, /^  amd64:$/m);
@@ -336,7 +383,8 @@ printf 'fake snap' > "stutastic-planner_\${version}_\${arch}.snap"
     { encoding: 'utf8' },
   );
   assert.equal(parsedYaml.status, 0, parsedYaml.stderr);
-  assert.match(parsedYaml.stdout, /exec "\$SNAP\/opt\/stutastic-planner\/planner" "\$@"/);
+  assert.match(parsedYaml.stdout, /"\$SNAP\/opt\/stutastic-planner\/planner" "\$@"/);
+  assert.match(parsedYaml.stdout, /75/);
   const overrideSyntax = spawnSync('bash', ['-n'], {
     input: parsedYaml.stdout,
     encoding: 'utf8',
@@ -355,6 +403,86 @@ printf 'fake snap' > "stutastic-planner_\${version}_\${arch}.snap"
   assertOk(arm64, 'build-snap.sh arm64');
   assert.equal(existsSync(join(out, `stutastic-planner_${packageVersion}_arm64.snap`)), true);
   assert.match(readFileSync(join(capture, 'snapcraft.yaml'), 'utf8'), /^  arm64:$/m);
+});
+
+test('the Snap launcher re-execs the new revision after exit 75 and rebases paths', () => {
+  const wrapper = snapWrapperFromBuild();
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'snap-wrapper-')));
+  const snapRoot = join(root, 'stutastic-planner');
+  const capture = join(root, 'capture');
+  mkdirSync(capture, { recursive: true });
+  const oldDir = join(snapRoot, '1');
+  const newDir = join(snapRoot, '2');
+  const oldHome = join(root, 'home', 'snap', 'stutastic-planner', '1');
+  const newHome = join(root, 'home', 'snap', 'stutastic-planner', '2');
+  const oldData = join(root, 'var', 'snap', 'stutastic-planner', '1');
+  const newData = join(root, 'var', 'snap', 'stutastic-planner', '2');
+  makeSnapRevision(snapRoot, '1', wrapper, 'printf old > "$TEST_CAPTURE/old-ran"\nexit 75');
+  makeSnapRevision(
+    snapRoot,
+    '2',
+    wrapper,
+    `printf '%s\\n' "SNAP=$SNAP" "SNAP_REVISION=$SNAP_REVISION" "SNAP_DATA=$SNAP_DATA" "SNAP_USER_DATA=$SNAP_USER_DATA" "HOME=$HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "XDG_CACHE_HOME=$XDG_CACHE_HOME" "XDG_STATE_HOME=$XDG_STATE_HOME" > "$TEST_CAPTURE/env"\nexit 0`,
+  );
+  symlinkSync('2', join(snapRoot, 'current'));
+
+  const result = spawnSync(join(oldDir, 'bin', 'stutastic-planner'), [], {
+    encoding: 'utf8',
+    timeout: 5000,
+    env: {
+      ...process.env,
+      SNAP: oldDir,
+      SNAP_REVISION: '1',
+      SNAP_DATA: oldData,
+      SNAP_USER_DATA: oldHome,
+      HOME: oldHome,
+      XDG_DATA_HOME: join(oldHome, '.local', 'share'),
+      XDG_CONFIG_HOME: join(oldHome, '.config'),
+      XDG_CACHE_HOME: join(oldHome, '.cache'),
+      XDG_STATE_HOME: join(oldHome, '.local', 'state'),
+      TEST_CAPTURE: capture,
+    },
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.equal(existsSync(join(capture, 'old-ran')), true);
+  const env = Object.fromEntries(
+    readFileSync(join(capture, 'env'), 'utf8').trim().split('\n').map((line) => {
+      const at = line.indexOf('=');
+      return [line.slice(0, at), line.slice(at + 1)];
+    }),
+  );
+  assert.equal(env.SNAP, newDir);
+  assert.equal(env.SNAP_REVISION, '2');
+  assert.equal(env.SNAP_DATA, newData);
+  assert.equal(env.SNAP_USER_DATA, newHome);
+  assert.equal(env.HOME, newHome);
+  assert.equal(env.XDG_DATA_HOME, join(newHome, '.local', 'share'));
+  assert.equal(env.XDG_CONFIG_HOME, join(newHome, '.config'));
+  assert.equal(env.XDG_CACHE_HOME, join(newHome, '.cache'));
+  assert.equal(env.XDG_STATE_HOME, join(newHome, '.local', 'state'));
+});
+
+test('the Snap launcher propagates other exits and never loops on an unchanged revision', () => {
+  const wrapper = snapWrapperFromBuild();
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'snap-wrapper-')));
+  const snapRoot = join(root, 'stutastic-planner');
+  makeSnapRevision(snapRoot, '1', wrapper, 'exit 42');
+  const normal = spawnSync(join(snapRoot, '1', 'bin', 'stutastic-planner'), [], {
+    encoding: 'utf8',
+    timeout: 5000,
+    env: { ...process.env, SNAP: join(snapRoot, '1'), SNAP_REVISION: '1', HOME: root },
+  });
+  assert.equal(normal.status, 42, `${normal.stdout}\n${normal.stderr}`);
+
+  const restartedRoot = join(root, 'restarted');
+  makeSnapRevision(restartedRoot, '1', wrapper, 'exit 75');
+  symlinkSync('1', join(restartedRoot, 'current'));
+  const unchanged = spawnSync(join(restartedRoot, '1', 'bin', 'stutastic-planner'), [], {
+    encoding: 'utf8',
+    timeout: 5000,
+    env: { ...process.env, SNAP: join(restartedRoot, '1'), SNAP_REVISION: '1', HOME: root },
+  });
+  assert.equal(unchanged.status, 75, `${unchanged.stdout}\n${unchanged.stderr}`);
 });
 
 test('Snap packaging rejects an unknown architecture', () => {
@@ -409,7 +537,11 @@ test('the desktop workflow checks and publishes every Linux package asset', () =
   assert.match(workflow, /rpm -qp --queryformat/);
   assert.match(workflow, /rpm2cpio/);
   assert.match(workflow, /flatpak info --user --show-metadata/);
+  assert.match(workflow, /org\.freedesktop\.Flatpak=talk/);
   assert.match(workflow, /unsquashfs -cat/);
+  assert.match(workflow, /snapd-control/);
+  assert.match(workflow, /refresh-mode: ignore-running/);
+  assert.match(workflow, /SNAP_REVISION/);
   assert.match(workflow, /package-format/);
   assert.ok(workflow.includes('--latest=false'));
   assert.match(workflow, /assert-latest-unchanged\.sh/);

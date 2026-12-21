@@ -35,9 +35,18 @@ Each [release](https://github.com/Jerit3787/planner-release/releases/latest) inc
 | 🐧 Linux | `.AppImage` · `.deb` · `.rpm` · `.flatpak` · `.snap` |
 | 🤖 Android | `.apk` (release-signed) |
 
-Windows and AppImage copies **auto-update** from future releases, and a `.deb` can install its
-update through apt-get where available. RPM, Flatpak and Snap packages open the release page for
-the next build instead of replacing themselves. Desktop builds are currently unsigned, so
+Windows, AppImage, RPM, Flatpak and Snap copies **auto-update** from future releases, and a `.deb`
+can install its update through apt-get where available. For a local release asset, install with
+`sudo apt install ./<file>.deb` or `sudo rpm -U ./<file>.rpm`, or:
+
+- **Flatpak:** `flatpak install --user ./stutastic-planner-<version>-<build>-linux-x64.flatpak`
+  (use `linux-arm64` on ARM). The bundle fetches the GNOME 51 runtime from Flathub.
+- **Snap:** `sudo snap install --dangerous ./stutastic-planner_<version>-<build>_amd64.snap`
+  (use `_arm64` on ARM). Then run
+  `sudo snap connect stutastic-planner:snapd-control` once so Planner can update itself. For saved
+  sign-in, also run `sudo snap connect stutastic-planner:password-manager-service`.
+
+Desktop builds are currently unsigned, so
 on first launch macOS may need right-click → **Open** and Windows **More info → Run anyway**.
 Every release lists **SHA-256 checksums** so you can verify your download.
 
@@ -78,7 +87,10 @@ runtime from Flathub) and strict core24 Snap packages for x64 and ARM64, checks
 their metadata, and adds all formats to the signed `desktop.json` update
 manifest. The packages are published only as `desktop-v<version>-<build>`
 release assets; nothing is submitted to Flathub or the Snap Store and the RPM
-is unsigned.
+is unsigned. Installed copies update in place: RPM uses `pkexec` with `rpm`,
+Flatpak grants `org.freedesktop.Flatpak` to install its bundle through the host,
+and Snap uses `snapd-control` (connect it once as above) with a launcher wrapper
+that restarts on the new revision.
 
 For the TestFlight lane, configure `PLANNER_PAT` as a repository secret with
 `Contents:read` and `Actions:read` on private `planner`. The private repository
