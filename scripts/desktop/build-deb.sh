@@ -21,6 +21,7 @@ mkdir -p "$root/DEBIAN" "$root/opt/stutastic-planner" "$root/usr/bin" \
   "$root/usr/share/applications" "$root/usr/share/pixmaps" \
   "$root/usr/share/icons/hicolor/512x512/apps" "$out"
 cp -R "$bundle/." "$root/opt/stutastic-planner/"
+printf 'deb\n' > "$root/opt/stutastic-planner/package-format"
 ln -s /opt/stutastic-planner/planner "$root/usr/bin/stutastic-planner"
 cp "$here/stutastic-planner.desktop" "$root/usr/share/applications/"
 # The icon theme is where menus look (Cinnamon showed a generic icon with
