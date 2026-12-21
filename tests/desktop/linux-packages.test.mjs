@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 // and stub the packaging tools so the naming and marker contract is checked
 // on every host.
 const desktopDir = fileURLToPath(new URL('../../scripts/desktop/', import.meta.url));
+const workflowPath = fileURLToPath(new URL('../../.github/workflows/desktop.yml', import.meta.url));
 const packageVersion = '3.0.0-10901';
 const appId = 'com.danishstudioproduction.planner';
 const flathubRuntimeRepo = 'https://dl.flathub.org/repo/flathub.flatpakrepo';
@@ -362,4 +363,73 @@ test('Snap packaging rejects an unknown architecture', () => {
   const result = runScript('build-snap.sh', [bundle, packageVersion, 'riscv64', out], { binDir, capture });
   assert.notEqual(result.status, 0);
   assert.match(`${result.stdout}${result.stderr}`, /unknown arch riscv64/);
+});
+
+test('the desktop workflow installs the packaging tools and builds all Linux formats', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  assert.match(workflow, /rpm rpm2cpio cpio flatpak flatpak-builder/);
+  assert.match(workflow, /sudo snap install snapcraft --classic/);
+  assert.match(workflow, /flatpak remote-add --if-not-exists --user flathub/);
+  assert.match(workflow, /flatpak install -y --user --arch="\$flatpak_arch" flathub/);
+  assert.ok(workflow.includes('org.gnome.Platform//51 org.gnome.Sdk//51'));
+  for (const script of [
+    'build-appimage.sh', 'build-deb.sh', 'build-rpm.sh', 'build-flatpak.sh', 'build-snap.sh',
+  ]) {
+    assert.ok(
+      workflow.includes(`scripts/desktop/${script}`),
+      `workflow does not run ${script}`,
+    );
+  }
+  assert.match(workflow, /sudo env "PATH=\$PATH:\/snap\/bin" bash scripts\/desktop\/build-snap\.sh/);
+});
+
+test('the desktop workflow checks and publishes every Linux package asset', () => {
+  const workflow = readFileSync(workflowPath, 'utf8');
+  for (const expected of [
+    'stutastic-planner-$PACKAGE_VERSION-windows-x64-setup.exe',
+    'stutastic-planner-$PACKAGE_VERSION-linux-x64.AppImage',
+    'stutastic-planner-$PACKAGE_VERSION-linux-arm64.AppImage',
+    'stutastic-planner_${PACKAGE_VERSION}_amd64.deb',
+    'stutastic-planner_${PACKAGE_VERSION}_arm64.deb',
+    'stutastic-planner-$PACKAGE_VERSION.x86_64.rpm',
+    'stutastic-planner-$PACKAGE_VERSION.aarch64.rpm',
+    'stutastic-planner-$PACKAGE_VERSION-linux-x64.flatpak',
+    'stutastic-planner-$PACKAGE_VERSION-linux-arm64.flatpak',
+    'stutastic-planner_${PACKAGE_VERSION}_amd64.snap',
+    'stutastic-planner_${PACKAGE_VERSION}_arm64.snap',
+  ]) {
+    assert.ok(workflow.includes(expected), `workflow is missing ${expected}`);
+  }
+  for (const key of [
+    'linux-x64-rpm', 'linux-arm64-rpm', 'linux-x64-flatpak', 'linux-arm64-flatpak',
+    'linux-x64-snap', 'linux-arm64-snap',
+  ]) {
+    assert.match(workflow, new RegExp(`asset ${key} `), `manifest is missing ${key}`);
+  }
+  assert.match(workflow, /rpm -qp --queryformat/);
+  assert.match(workflow, /rpm2cpio/);
+  assert.match(workflow, /flatpak info --user --show-metadata/);
+  assert.match(workflow, /unsquashfs -cat/);
+  assert.match(workflow, /package-format/);
+  assert.ok(workflow.includes('--latest=false'));
+  assert.match(workflow, /assert-latest-unchanged\.sh/);
+
+  const publish = workflow.slice(
+    workflow.indexOf('- name: Publish desktop-v<version>-<build>'),
+    workflow.indexOf('- name: Sign and publish the update manifest'),
+  );
+  assert.match(publish, /missing release asset/);
+  assert.ok(
+    publish.indexOf('missing release asset') < publish.indexOf('gh release create'),
+    'the workflow must check the complete asset set before creating the release',
+  );
+});
+
+test('the desktop workflow is valid YAML', () => {
+  const parsed = spawnSync(
+    'ruby',
+    ['-e', 'require "yaml"; YAML.load_file(ARGV.fetch(0))', workflowPath],
+    { encoding: 'utf8' },
+  );
+  assert.equal(parsed.status, 0, parsed.stderr);
 });

@@ -129,7 +129,8 @@ jobs:
             clang cmake ninja-build pkg-config \
             libgtk-3-dev libsecret-1-dev libx11-dev libxi-dev libstdc++-12-dev \
             libayatana-appindicator3-dev \
-            xvfb xauth dbus-x11 gnome-keyring xdg-utils desktop-file-utils
+            xvfb xauth dbus-x11 gnome-keyring xdg-utils desktop-file-utils \
+            rpm rpm2cpio cpio flatpak flatpak-builder elfutils squashfs-tools
           git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 
@@ -243,6 +244,22 @@ jobs:
             --dart-define=PASSKEY_RP_ID=planner.danplace.tech \
             --dart-define=PASSKEY_WEB_HOST=dev.planner.danplace.tech
 
+      - name: Install Linux packaging tools (Linux)
+        if: ${{ matrix.os == 'linux' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.arch }}" in
+            x64) flatpak_arch=x86_64 ;;
+            arm64) flatpak_arch=aarch64 ;;
+            *) echo "::error::unknown arch ${{ matrix.arch }}"; exit 1 ;;
+          esac
+          sudo snap wait system seed.loaded
+          sudo snap install snapcraft --classic
+          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user --arch="$flatpak_arch" flathub \
+            org.gnome.Platform//51 org.gnome.Sdk//51
+
       - name: Package the Windows installer
         if: ${{ matrix.os == 'windows' }}
         shell: pwsh
@@ -267,7 +284,7 @@ jobs:
           & $iscc "/DAppVersion=$env:APP_VERSION" "/DBuildNumber=$env:BUILD_NUMBER" "/DBuildDir=$bundle" "/DIconFile=$icon" "/DOutputDir=$(Resolve-Path dist)" scripts/desktop/planner.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
 
-      - name: Package the AppImage and .deb
+      - name: Package the Linux formats
         if: ${{ matrix.os == 'linux' }}
         shell: bash
         env:
@@ -277,16 +294,112 @@ jobs:
           bundle="planner/app/build/linux/${{ matrix.arch }}/release/bundle"
           bash scripts/desktop/build-appimage.sh "$bundle" "$PACKAGE_VERSION" ${{ matrix.arch }} dist
           bash scripts/desktop/build-deb.sh "$bundle" "$PACKAGE_VERSION" ${{ matrix.arch }} dist
+          bash scripts/desktop/build-rpm.sh "$bundle" "$PACKAGE_VERSION" ${{ matrix.arch }} dist
+          bash scripts/desktop/build-flatpak.sh "$bundle" "$PACKAGE_VERSION" ${{ matrix.arch }} dist
+          sudo env "PATH=$PATH:/snap/bin" bash scripts/desktop/build-snap.sh "$bundle" "$PACKAGE_VERSION" ${{ matrix.arch }} dist
 
-      # The smoke test ran a debug build; these start what actually ships.
-      - name: Launch the packaged AppImage and .deb
+      # The smoke test ran a debug build. These check every package's metadata
+      # and start what actually ships as the AppImage and .deb.
+      - name: Check the Linux packages and launch the AppImage and .deb
         if: ${{ matrix.os == 'linux' }}
         shell: bash
         env:
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           PACKAGE_VERSION: ${{ steps.version.outputs.package_version }}
         run: |
           set -euo pipefail
+          case "${{ matrix.arch }}" in
+            x64) rpm_arch=x86_64; snap_arch=amd64 ;;
+            arm64) rpm_arch=aarch64; snap_arch=arm64 ;;
+            *) echo "::error::unknown arch ${{ matrix.arch }}"; exit 1 ;;
+          esac
+          bundle="planner/app/build/linux/${{ matrix.arch }}/release/bundle"
           appimage="dist/stutastic-planner-$PACKAGE_VERSION-linux-${{ matrix.arch }}.AppImage"
+          rpm_file="dist/stutastic-planner-$PACKAGE_VERSION.$rpm_arch.rpm"
+          flatpak_file="dist/stutastic-planner-$PACKAGE_VERSION-linux-${{ matrix.arch }}.flatpak"
+          snap_file="dist/stutastic-planner_${PACKAGE_VERSION}_${snap_arch}.snap"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+
+          # RPM metadata, dependencies, files and the marker, without needing
+          # an RPM distro to install it.
+          [ "$(rpm -qp --queryformat '%{NAME} %{VERSION} %{RELEASE} %{ARCH}' "$rpm_file")" = \
+            "stutastic-planner $APP_VERSION $BUILD_NUMBER $rpm_arch" ]
+          requires="$(rpm -qp --requires "$rpm_file")"
+          for dep in gtk3 libsecret xdg-utils; do
+            grep -qx "$dep" <<<"$requires" || {
+              echo "::error::$rpm_file does not require $dep"
+              exit 1
+            }
+          done
+          if [ -f "$bundle/lib/libtray_manager_plugin.so" ]; then
+            grep -qx libayatana-appindicator-gtk3 <<<"$requires" || {
+              echo "::error::$rpm_file is missing libayatana-appindicator-gtk3"
+              exit 1
+            }
+          elif grep -qx libayatana-appindicator-gtk3 <<<"$requires"; then
+            echo "::error::$rpm_file requires libayatana-appindicator-gtk3 without the old tray plugin"
+            exit 1
+          fi
+          rpm -qpl "$rpm_file" > "$tmp/rpm-files.txt"
+          for path in \
+            /opt/stutastic-planner/planner \
+            /opt/stutastic-planner/package-format \
+            /usr/bin/stutastic-planner \
+            /usr/share/applications/stutastic-planner.desktop \
+            /usr/share/icons/hicolor/512x512/apps/stutastic-planner.png; do
+            grep -qx "$path" "$tmp/rpm-files.txt" || {
+              echo "::error::$rpm_file is missing $path"
+              exit 1
+            }
+          done
+          rpm2cpio "$rpm_file" | (cd "$tmp" && cpio -idmu >/dev/null 2>&1)
+          [ "$(cat "$tmp/opt/stutastic-planner/package-format")" = rpm ]
+          [ -x "$tmp/opt/stutastic-planner/planner" ]
+
+          # Single-file Flatpak bundle: it installs from the bundle, pins the
+          # GNOME 51 runtime, and carries the entry, icon and permissions.
+          flatpak install -y --user --noninteractive --bundle "$flatpak_file"
+          flatpak info --user --show-metadata com.danishstudioproduction.planner > "$tmp/flatpak-meta"
+          grep -qx 'name=com.danishstudioproduction.planner' "$tmp/flatpak-meta"
+          grep -Eq '^runtime=org\.gnome\.Platform/[^/]+/51$' "$tmp/flatpak-meta"
+          grep -Eq '^shared=.*network' "$tmp/flatpak-meta"
+          grep -Eq '^sockets=.*wayland' "$tmp/flatpak-meta"
+          grep -Eq '^sockets=.*fallback-x11' "$tmp/flatpak-meta"
+          grep -Eq '^devices=.*dri' "$tmp/flatpak-meta"
+          grep -Eq '^filesystems=.*home' "$tmp/flatpak-meta"
+          grep -qx 'org.freedesktop.secrets=talk' "$tmp/flatpak-meta"
+          grep -qx 'org.freedesktop.Notifications=talk' "$tmp/flatpak-meta"
+          grep -qx 'org.kde.StatusNotifierWatcher=talk' "$tmp/flatpak-meta"
+          location="$(flatpak info --user --show-location com.danishstudioproduction.planner)"
+          [ -x "$location/files/stutastic-planner/planner" ]
+          [ -x "$location/files/bin/stutastic-planner" ]
+          flatpak_desktop="$location/files/share/applications/com.danishstudioproduction.planner.desktop"
+          [ -f "$flatpak_desktop" ]
+          grep -qx 'Icon=com.danishstudioproduction.planner' "$flatpak_desktop"
+          [ -f "$location/files/share/icons/hicolor/512x512/apps/com.danishstudioproduction.planner.png" ]
+
+          # Snap metadata, desktop entry, icon and launcher wrapper.
+          unsquashfs -cat "$snap_file" meta/snap.yaml > "$tmp/snap.yaml"
+          grep -qx 'name: stutastic-planner' "$tmp/snap.yaml"
+          grep -Eq "^version: ['\"]?$PACKAGE_VERSION['\"]?$" "$tmp/snap.yaml"
+          grep -qx 'base: core24' "$tmp/snap.yaml"
+          grep -qx 'grade: stable' "$tmp/snap.yaml"
+          grep -qx 'confinement: strict' "$tmp/snap.yaml"
+          grep -qi gnome "$tmp/snap.yaml"
+          grep -q 'dbus-stutastic-planner' "$tmp/snap.yaml"
+          grep -q 'bin/stutastic-planner' "$tmp/snap.yaml"
+          unsquashfs -cat "$snap_file" meta/gui/stutastic-planner.desktop > "$tmp/snap.desktop"
+          grep -qx 'Exec=stutastic-planner %U' "$tmp/snap.desktop"
+          grep -qx 'Icon=${SNAP}/meta/gui/stutastic-planner.png' "$tmp/snap.desktop"
+          grep -qx 'MimeType=x-scheme-handler/stutastic-planner;' "$tmp/snap.desktop"
+          unsquashfs -cat "$snap_file" bin/stutastic-planner > "$tmp/snap-wrapper"
+          grep -q '/opt/stutastic-planner/planner' "$tmp/snap-wrapper"
+          unsquashfs -ll "$snap_file" > "$tmp/snap-files.txt"
+          grep -q 'opt/stutastic-planner/planner' "$tmp/snap-files.txt"
+          grep -q 'meta/gui/stutastic-planner.png' "$tmp/snap-files.txt"
+
           chmod 755 "$appimage"
           expect_handler() {
             handler="$(xdg-mime query default x-scheme-handler/stutastic-planner)"
@@ -299,6 +412,7 @@ jobs:
           # and a second launch must hand it to the running Planner. The .deb
           # goes first, before any AppImage has written a per-user handler.
           sudo apt-get install -y ./dist/stutastic-planner_*.deb
+          [ "$(cat /opt/stutastic-planner/package-format)" = deb ]
           bash scripts/desktop/launch-check.sh stutastic-planner
           expect_handler stutastic-planner.desktop "the .deb's own entry"
           bash scripts/desktop/applink-check.sh stutastic-planner
@@ -450,9 +564,26 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           VERSION: ${{ steps.release.outputs.version }}
           BUILD_NUMBER: ${{ steps.release.outputs.build_number }}
+          PACKAGE_VERSION: ${{ steps.release.outputs.package_version }}
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
+          expected=(
+            "stutastic-planner-$PACKAGE_VERSION-windows-x64-setup.exe"
+            "stutastic-planner-$PACKAGE_VERSION-linux-x64.AppImage"
+            "stutastic-planner-$PACKAGE_VERSION-linux-arm64.AppImage"
+            "stutastic-planner_${PACKAGE_VERSION}_amd64.deb"
+            "stutastic-planner_${PACKAGE_VERSION}_arm64.deb"
+            "stutastic-planner-$PACKAGE_VERSION.x86_64.rpm"
+            "stutastic-planner-$PACKAGE_VERSION.aarch64.rpm"
+            "stutastic-planner-$PACKAGE_VERSION-linux-x64.flatpak"
+            "stutastic-planner-$PACKAGE_VERSION-linux-arm64.flatpak"
+            "stutastic-planner_${PACKAGE_VERSION}_amd64.snap"
+            "stutastic-planner_${PACKAGE_VERSION}_arm64.snap"
+          )
+          for file in "${expected[@]}"; do
+            [ -f "dist/$file" ] || { echo "::error::missing release asset dist/$file"; exit 1; }
+          done
           ls -l dist
           gh release create "$TAG" dist/* -R "$REPO" \
             --latest=false \
@@ -495,6 +626,12 @@ jobs:
             $(asset linux-arm64-appimage "stutastic-planner-$PACKAGE_VERSION-linux-arm64.AppImage") \
             $(asset linux-x64-deb "stutastic-planner_${PACKAGE_VERSION}_amd64.deb") \
             $(asset linux-arm64-deb "stutastic-planner_${PACKAGE_VERSION}_arm64.deb") \
+            $(asset linux-x64-rpm "stutastic-planner-$PACKAGE_VERSION.x86_64.rpm") \
+            $(asset linux-arm64-rpm "stutastic-planner-$PACKAGE_VERSION.aarch64.rpm") \
+            $(asset linux-x64-flatpak "stutastic-planner-$PACKAGE_VERSION-linux-x64.flatpak") \
+            $(asset linux-arm64-flatpak "stutastic-planner-$PACKAGE_VERSION-linux-arm64.flatpak") \
+            $(asset linux-x64-snap "stutastic-planner_${PACKAGE_VERSION}_amd64.snap") \
+            $(asset linux-arm64-snap "stutastic-planner_${PACKAGE_VERSION}_arm64.snap") \
             --key-env DESKTOP_UPDATE_SIGNING_KEY \
             --mldsa-key-env DESKTOP_UPDATE_MLDSA_KEY \
             --out "$RUNNER_TEMP/channel"

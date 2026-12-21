@@ -30,6 +30,8 @@ import { fileURLToPath } from 'node:url';
 /** The downloads the app knows how to install, by its own key. */
 export const PLATFORM_KEYS = [
     'windows-x64', 'linux-x64-appimage', 'linux-arm64-appimage', 'linux-x64-deb', 'linux-arm64-deb',
+    'linux-x64-rpm', 'linux-arm64-rpm', 'linux-x64-flatpak', 'linux-arm64-flatpak',
+    'linux-x64-snap', 'linux-arm64-snap',
 ];
 
 function buildNumber(build) {

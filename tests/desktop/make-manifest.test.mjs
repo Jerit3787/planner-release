@@ -81,9 +81,11 @@ test('refuses a version that is not x.y.z', () => {
   assert.throws(() => buildManifest({ version: 'v2', build: 1, notes: '', assets: {} }), /version/);
 });
 
-test('the platform keys are the five the app looks for', () => {
+test('the platform keys are the eleven the app looks for', () => {
   assert.deepEqual(PLATFORM_KEYS, [
     'windows-x64', 'linux-x64-appimage', 'linux-arm64-appimage', 'linux-x64-deb', 'linux-arm64-deb',
+    'linux-x64-rpm', 'linux-arm64-rpm', 'linux-x64-flatpak', 'linux-arm64-flatpak',
+    'linux-x64-snap', 'linux-arm64-snap',
   ]);
 });
 
