@@ -32,10 +32,12 @@ Each [release](https://github.com/Jerit3787/planner-release/releases/latest) inc
 | --- | --- |
 | 🍎 macOS (Apple Silicon + Intel) | `.dmg` |
 | 🪟 Windows | `-setup.exe` / `.msi` |
-| 🐧 Linux | `.AppImage` · `.deb` · `.rpm` |
+| 🐧 Linux | `.AppImage` · `.deb` · `.rpm` · `.flatpak` · `.snap` |
 | 🤖 Android | `.apk` (release-signed) |
 
-Installed copies **auto-update** from future releases. Desktop builds are currently unsigned, so
+Windows and AppImage copies **auto-update** from future releases, and a `.deb` can install its
+update through apt-get where available. RPM, Flatpak and Snap packages open the release page for
+the next build instead of replacing themselves. Desktop builds are currently unsigned, so
 on first launch macOS may need right-click → **Open** and Windows **More info → Run anyway**.
 Every release lists **SHA-256 checksums** so you can verify your download.
 
@@ -48,7 +50,7 @@ Every release lists **SHA-256 checksums** so you can verify your download.
 | --- | --- | --- |
 | 🍎 macOS | **13.0 (Ventura)** | Universal build (Apple Silicon + Intel) |
 | 🪟 Windows | **10** (1809) or later | x64 or ARM64; the WebView2 Runtime auto-installs if missing |
-| 🐧 Linux | `webkit2gtk-4.1` — **Ubuntu 22.04 / Debian 12** or newer, roughly | Prebuilt binaries are compiled on Ubuntu 24.04 runners (glibc ≥2.39); AppImage is the most portable format on an older base |
+| 🐧 Linux | `webkit2gtk-4.1` — **Ubuntu 22.04 / Debian 12** or newer, roughly | Prebuilt binaries are compiled on Ubuntu 24.04 runners (glibc ≥2.39); AppImage is the most portable format on an older base, Flatpak uses the Flathub GNOME 51 runtime, and Snap uses core24 |
 | 🤖 Android | **7.0 (API 24)** or later | Sideloaded APK |
 
 See the [full system requirements page](https://docs.planner.danplace.tech/getting-started/system-requirements/)
@@ -69,6 +71,14 @@ the exact source commit only after all five required `Tests` checks pass on
 validates production iOS and macOS release policy for that exact revision
 (including macOS's approved `attested` posture) before the protected signing
 job starts.
+
+The `.github/workflows/desktop.yml` workflow is the Windows and Linux lane. Its
+Linux matrix builds AppImage, `.deb`, `.rpm`, single-file Flatpak (GNOME 51
+runtime from Flathub) and strict core24 Snap packages for x64 and ARM64, checks
+their metadata, and adds all formats to the signed `desktop.json` update
+manifest. The packages are published only as `desktop-v<version>-<build>`
+release assets; nothing is submitted to Flathub or the Snap Store and the RPM
+is unsigned.
 
 For the TestFlight lane, configure `PLANNER_PAT` as a repository secret with
 `Contents:read` and `Actions:read` on private `planner`. The private repository
